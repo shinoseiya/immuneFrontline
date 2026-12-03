@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "免疫戦線 — IMMUNE FRONTLINE",
+  "short_name": "免疫戦線",
+  "description": "好中球から始まる免疫細胞交代型アクション",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fff3ea",
+  "theme_color": "#fff3ea",
+  "icons": [
+    {"src":"./icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"./icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}
+  ]
+}

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fff3ea">
+  <meta name="description" content="好中球から始まる、免疫細胞交代型アクション。">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <title>免疫戦線 — IMMUNE FRONTLINE</title>
+</head>
+<body>
+  <main id="title" class="menu">
+    <header class="masthead">
+      <div class="brand"><img src="./icons/icon-192.png" alt=""><span>IMMUNE FRONTLINE</span></div>
+      <div class="mast-actions">
+        <button type="button" id="install" class="plain">インストール</button>
+        <button type="button" id="open-book" class="plain"><span aria-hidden="true">▤</span> 細胞図鑑</button>
+      </div>
+    </header>
+    <section class="hero" aria-labelledby="heading">
+      <div class="hero-copy">
+        <div class="eyebrow"><span></span> 免疫細胞交代型アクション</div>
+        <h1 id="heading">免疫戦線</h1>
+        <p class="en-title">IMMUNE FRONTLINE</p>
+        <p class="intro">最初に駆けつけた好中球から、次の仲間へ。<br>細胞を交代しながら、からだを守ろう。</p>
+      </div>
+      <canvas id="title-art" class="title-art" width="960" height="520" aria-label="好中球、NK細胞、ヘルパーT細胞、形質細胞と病原体のイラスト" role="img"></canvas>
+      <canvas id="title-art-mobile" class="title-art" width="320" height="390" aria-label="好中球と仲間のイラスト" role="img"></canvas>
+    </section>
+    <div class="setup">
+      <section class="panel" aria-labelledby="stage-label">
+        <h2 id="stage-label">ステージ選択</h2>
+        <div id="stage-options" class="stage-options" role="group" aria-label="ステージ選択"></div>
+        <p id="stage-hint" class="hint"></p>
+      </section>
+      <section class="panel" aria-labelledby="settings-label">
+        <h2 id="settings-label">操作設定</h2>
+        <div id="title-settings" class="settings"></div>
+        <p class="hint" id="title-controls-hint"></p>
+      </section>
+    </div>
+    <p id="title-status" class="notice" role="status" hidden></p>
+    <footer class="menu-footer">
+      <button type="button" id="start" class="primary"><span aria-hidden="true">▶</span> ゲーム開始</button>
+      <div class="footer-notes"><span id="best"></span><span id="offline" role="status"></span></div>
+    </footer>
+    <noscript>プレイするにはJavaScriptを有効にしてください。</noscript>
+  </main>
+
+  <main id="play" class="play" hidden>
+    <header class="game-top">
+      <div class="game-heading">
+        <div><span id="stage-number" class="stage-number"></span><h1 id="game-stage"></h1></div>
+        <button type="button" id="pause" class="plain" aria-label="一時停止" title="一時停止（Esc）">Ⅱ</button>
+      </div>
+      <div class="metrics">
+        <div><span>経過</span><b id="clock">0:00</b></div>
+        <div><span>組織健全度</span><b id="health">100%</b></div>
+        <div><span>病原体</span><b id="germs">0</b></div>
+        <div><span>次の援軍</span><b id="next-wave">あと15秒</b></div>
+      </div>
+    </header>
+    <div class="battle">
+      <div class="field">
+        <canvas id="world" width="360" height="540" aria-label="戦場。青い輪が操作中の細胞です。" role="img"></canvas>
+        <p id="incursion" class="incursion" role="status" hidden></p><p id="arrival" class="arrival" role="status" hidden></p>
+        <p id="sensor-warning" class="sensor-warning" hidden>傾斜信号が途絶えました。移動を停止しています。</p>
+      </div>
+    </div>
+    <section class="game-bottom" aria-label="細胞の情報と操作">
+      <div class="cell-hud">
+        <canvas id="portrait" width="84" height="84" aria-hidden="true"></canvas>
+        <div class="cell-info"><strong id="active-cell"></strong><span id="ability"></span><progress id="capacity" aria-label="残り貪食能力" hidden></progress></div>
+        <div class="hp"><span id="hp-text"></span><progress id="hp" aria-label="操作中の細胞の体力" value="100" max="100"></progress></div>
+      </div>
+      <p id="exhaustion-warning" class="exhaustion-warning" role="status" hidden>援軍と交代してください</p>
+      <div id="swap-info" class="swap-info">味方に近づくと交代できます</div>
+      <div id="controls" class="controls">
+        <div id="dpad" class="dpad" aria-label="方向ボタン">
+          <button type="button" data-dir="up" aria-label="上">▲</button>
+          <button type="button" data-dir="left" aria-label="左">◀</button>
+          <button type="button" data-dir="down" aria-label="下">▼</button>
+          <button type="button" data-dir="right" aria-label="右">▶</button>
+        </div>
+        <button type="button" id="swap" class="swap" disabled><span aria-hidden="true">⇄</span> 交代</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="pause-dialog" aria-labelledby="pause-label">
+    <div class="dialog-body">
+      <p class="dialog-eyebrow">PAUSE</p><h2 id="pause-label">一時停止</h2>
+      <div id="pause-settings" class="settings"></div>
+      <p id="pause-status" class="notice" role="status" hidden></p>
+      <button type="button" id="recenter" class="plain full">基準姿勢を再設定</button>
+      <button type="button" id="resume" class="primary full">ゲーム再開</button>
+      <button type="button" class="plain full" data-home>タイトルに戻る</button>
+    </div>
+  </dialog>
+  <dialog id="result-dialog" aria-labelledby="result-label">
+    <div class="dialog-body">
+      <p class="dialog-eyebrow" id="result-stage"></p>
+      <h2 id="result-label"></h2><p id="reason"></p>
+      <p id="result-status" class="notice" role="status" hidden></p><dl id="results" class="results"></dl>
+      <button type="button" id="retry" class="primary full">再挑戦</button>
+      <button type="button" id="next-stage" class="plain full">次のステージ</button>
+      <button type="button" class="plain full" data-home>タイトルに戻る</button>
+    </div>
+  </dialog>
+  <dialog id="book-dialog" aria-labelledby="book-label">
+    <div class="dialog-body">
+      <header class="dialog-header"><div><p class="dialog-eyebrow">CELL GUIDE</p><h2 id="book-label">細胞図鑑</h2></div><button type="button" id="close-book" class="plain" aria-label="図鑑を閉じる">✕</button></header>
+      <p class="hint">時間、体力、速度、貪食数、交代操作はゲーム上の表現です。図鑑では生体内の役割とゲーム内の能力を分けて掲載しています。</p>
+      <div id="book-entries" class="book-entries"></div>
+    </div>
+  </dialog>
+  <dialog id="install-dialog" aria-labelledby="install-label">
+    <div class="dialog-body">
+      <h2 id="install-label">ホーム画面に追加</h2>
+      <p>iPhoneのSafariでは共有メニューの「ホーム画面に追加」を選びます。Androidではブラウザメニューの「ホーム画面に追加」または「アプリをインストール」を選びます。PCでは対応ブラウザのアドレスバーやメニューからインストールできます。</p>
+      <form method="dialog"><button class="plain full">閉じる</button></form>
+    </div>
+  </dialog>
+  <aside id="debug" class="debug" hidden aria-label="開発用パネル"></aside>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
