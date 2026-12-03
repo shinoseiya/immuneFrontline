@@ -15,11 +15,11 @@ test('independent schedules, overlapping recruitment, stage-specific cells and v
   const g=create(1), skin=create();
   assert.equal(stream(skin,'nk'),undefined);
   assert.equal(stream(skin,'killer'),undefined);
-  g.time=10;tickSupply(g);
-  assert.equal(stream(g,'neut').supplied,3);
+  g.time=12;tickSupply(g);
+  assert.equal(stream(g,'neut').supplied,2);
   const newCells=g.allies.filter(c=>c!==g.player);
-  assert.equal(new Set(newCells.map(c=>Math.round(c.x/40))).size,3);
-  for(const t of [15,20,30,60,90,120,140,160]) {
+  assert.equal(new Set(newCells.map(c=>Math.round(c.x/40))).size,2);
+  for(const t of [19,26,40,60,90,120,140,160]) {
     for(const cell of g.allies) if(cell!==g.player) loseCell(g,cell);
     g.time=t;tickSupply(g);
   }
@@ -32,7 +32,7 @@ test('independent schedules, overlapping recruitment, stage-specific cells and v
 });
 test('active cap skips backlogs, exhaustion releases a slot, and dead units do not occupy slots',()=>{
   const g=create(), neut=stream(g,'neut');
-  g.time=10;editSupply(g,neut,{cap:3});
+  g.time=15;editSupply(g,neut,{cap:3});
   tickSupply(g);
   assert.equal(neut.supplied,2);
   g.time=24;tickSupply(g);
@@ -41,9 +41,9 @@ test('active cap skips backlogs, exhaustion releases a slot, and dead units do n
   const cell=g.allies[1];
   cell.capacity=0;startExhaustion(g,cell);tickSupply(g);
   assert.equal(neut.supplied,3);
-  assert.equal(neut.next,29);
+  assert.equal(neut.next,31);
   assert.equal(g.allies.filter(supplyActive).length,3);
-  loseCell(g,g.allies[2]);g.time=29;tickSupply(g);
+  loseCell(g,g.allies[2]);g.time=31;tickSupply(g);
   assert.equal(neut.supplied,4);
 });
 test('configuration changes observe start, next interval, quantities, and end',()=>{
@@ -82,8 +82,8 @@ test('metrics are sampled every ten seconds and a clear still ignores remaining 
   const log=JSON.parse(JSON.stringify(battleLog(g)));
   assert.equal(log.stage,'virus');assert.equal(log.streams.length,6);
   const stats=log.records.at(-1);
-  assert.ok(Math.abs(stats.rates.capacity-2.4)<1e-8);
-  assert.ok(stats.nominal>=4.8);
+  assert.equal(stats.rates.capacity,0);
+  assert.equal(stats.nominal,0);
   loseCell(g,g.allies.find(c=>c!==g.player));
   g.incursions=[];g.tick(1/60);
   assert.equal(g.result,'win');assert.ok(g.corpses.length);

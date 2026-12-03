@@ -71,6 +71,12 @@ body.in-battle{overflow:hidden}
 .metrics div+div{border-left:1px solid var(--line)}
 .metrics span{font-size:.7rem;color:var(--muted);font-weight:680}
 .metrics b{font-size:.87rem;color:var(--accent-dark)}
+ .objective{display:grid;gap:3px;margin-top:4px;padding:5px 8px;border:1px solid #e5c4bc;border-radius:9px;background:#fff4e7;color:#74405b}
+.objective>div{display:grid;gap:2px;line-height:1.2;font-size:.72rem}
+.objective span{color:#785568}
+.objective progress{height:5px;margin:0;accent-color:#c4874c}
+.objective.viral{background:#f8f3ff;border-color:#dcceea}
+.objective.viral progress{accent-color:#a34c76}
 .supply-status{border:1px solid var(--line);border-radius:9px;background:var(--paper);margin-top:4px;padding:3px 8px;font-size:.76rem}
 .supply-status summary{cursor:pointer;color:var(--accent-dark);font-weight:740}
 .supply-types{display:grid;grid-template-columns:1fr 1fr;gap:3px 9px;margin-top:4px}

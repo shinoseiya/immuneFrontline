@@ -41,9 +41,53 @@ function drawFront(ctx,front) {
   }
   ctx.setLineDash([]);
 }
+function drawWound(ctx,game) {
+  const {x,mouthY,width,tip,deepY,plateletStart,plateletTravel}=game.stage.wound;
+  const {seal,deep}=game.objective, left=x-width/2,right=x+width/2;
+  const deepTint=ctx.createLinearGradient(0,deepY,0,WORLD.height);
+  deepTint.addColorStop(0,deep?'#bb456937':'#d06c9722');deepTint.addColorStop(1,'#a14b8425');
+  ctx.fillStyle=deepTint;ctx.fillRect(0,deepY,WORLD.width,WORLD.height-deepY);
+  ctx.setLineDash([6,5]);ctx.strokeStyle=deep?'#ac294f':'#985068';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(0,deepY);ctx.lineTo(WORLD.width,deepY);ctx.stroke();ctx.setLineDash([]);
+  const shade=ctx.createLinearGradient(0,mouthY,0,tip);
+  shade.addColorStop(0,'#963e67');shade.addColorStop(.55,'#d77c9b');shade.addColorStop(1,'#eea3b3');
+  ctx.beginPath();ctx.moveTo(left,0);ctx.lineTo(right,0);ctx.lineTo(right,mouthY);
+  ctx.bezierCurveTo(right-5,96,x+54,116,x+29,163);
+  ctx.quadraticCurveTo(x+10,tip-8,x+2,tip);
+  ctx.bezierCurveTo(x-33,tip-27,x-44,118,left,mouthY);
+  ctx.closePath();ctx.fillStyle=shade;ctx.fill();
+  ctx.lineWidth=3;ctx.strokeStyle='#ae5377';ctx.stroke();
+  for(const [a,b] of [[0,left],[right,WORLD.width]]) {
+    ctx.fillStyle='#f4a887';ctx.fillRect(a,0,b-a,mouthY);
+    ctx.fillStyle='#ffcfac';ctx.fillRect(a,2,b-a,7);
+    ctx.strokeStyle='#c65f73';ctx.beginPath();ctx.moveTo(a,mouthY);ctx.lineTo(b,mouthY);ctx.stroke();
+  }
+  ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillStyle='#74364e';
+  ctx.fillText('皮膚表面',44,18);ctx.fillText('真皮深部',43,deepY+14);
+  ctx.fillStyle='#fff2e6';ctx.fillText(seal>=1?'封鎖完了':'傷口',x,20);
+  if(game.time>=plateletStart) {
+    const amount=Math.min(1,(game.time-plateletStart)/plateletTravel);
+    for(let i=0;i<9;i++) {
+      const t=Math.max(0,amount-(1-amount)*i*.075);
+      const px=x+(i-4)*(5+seal*12)+Math.sin(t*3+i)*12*(1-t);
+      const py=501-(501-mouthY)*t + Math.cos(i*2)*6;
+      circle(ctx,px,py,3.3+seal*1.8,'#ffe9a7','#ad7255',.9);
+      circle(ctx,px-.6,py-.6,1.1,'#fff6d6');
+    }
+    if(seal>0) {
+      ctx.beginPath();ctx.moveTo(x-width*.5*seal,mouthY);ctx.lineTo(x+width*.5*seal,mouthY);
+      ctx.lineWidth=4;ctx.strokeStyle='#ffe4a6';ctx.stroke();
+    }
+  }
+}
 function tissueCell(ctx,o,i) {
   if (o.dead) {
-    circle(ctx,o.x,o.y,o.r*.92,'#b974903a','#be7995',1.2); return;
+    circle(ctx,o.x,o.y,o.r*.92,'#b974903a','#be7995',1.2);
+    if(o.repair>0) {
+      circle(ctx,o.x,o.y,o.r*(.20+.70*o.repair),'#cdf0ccaa','#71a98a',1.2);
+      circle(ctx,o.x,o.y,2,'#fff9e3');
+    }
+    return;
   }
   if (o.infected) {drawGerm(ctx,'infected',o.x,o.y,o.r);return;}
   const gradient=ctx.createRadialGradient(o.x-o.r*.37,o.y-o.r*.57,2,o.x,o.y,o.r*1.35);
@@ -86,7 +130,9 @@ export class Renderer {
     const c=this.ctx;
     c.setTransform(this.canvas.width/w,0,0,this.canvas.height/h,0,0);
     c.drawImage(this.back,0,0);
+    if(game.stage.wound) drawWound(c,game);
     drawFront(c,game.front);
+    if(!game.stage.wound) {
     const {x,y}=game.stage.source;
     const sourceGlow=c.createRadialGradient(x,y,1,x,y,43);
     sourceGlow.addColorStop(0,game.index?'#bc65a8c0':'#ed696bbb');sourceGlow.addColorStop(1,'#ef7b9300');
@@ -94,7 +140,9 @@ export class Renderer {
     path(c,[[x-16,y-1],[x-9,y+5],[x-3,y-6],[x+4,y+4],[x+12,y-4]]);
     c.strokeStyle='#a74760';c.lineWidth=3;c.stroke();
     c.font='bold 9px sans-serif';c.textAlign='center';c.fillStyle='#803f60';
-    c.fillText(game.index?'感染源':'傷口',x,y-14);
+    c.fillText('感染源',x,y-14);
+    }
+    c.font='bold 9px sans-serif';c.textAlign='center';
     c.fillStyle='#803f60';c.fillText('血管・援軍入口',180,529);
     for(const {x,y} of game.stage.entries??[game.stage.entry]) circle(c,x,y,4,'#fff7d3b5','#bd7792',.9);
     if(game.inflammation>0) {

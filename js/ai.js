@@ -1,7 +1,7 @@
 import { CELLS, RULES } from './config.js';
 import { clear, distance, move, nearPoint, unit, visible } from './geometry.js';
 import { compatible, phagoCost, phagoRange } from './combat.js';
-import { cellState } from './cells.js';
+import { cellSpeed, cellState } from './cells.js';
 
 function ranked(game,cell,options,penalty=36) {
   return options.map(g=>({
@@ -99,7 +99,7 @@ export function tickAI(game,dt) {
     }
     const target=cell.route[0], delta=unit(target.x-cell.x,target.y-cell.y);
     const exiting=cell.type==='neut'&&cell.y>vesselEdge(game);
-    move(game.tissue,cell,delta.x,delta.y,Math.min(CELLS[cell.type].speed,distance(cell,target)/dt),dt);
+    move(game.tissue,cell,delta.x,delta.y,Math.min(cellSpeed(cell),distance(cell,target)/dt),dt);
     if (exiting&&cell.y<=vesselEdge(game)) {cell.route=[];cell.planAt=0;}
   }
 }

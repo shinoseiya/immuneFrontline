@@ -190,6 +190,30 @@ function updateSupplyHUD() {
   }
   str('supply-summary',active.length?'継続供給 '+active[0]+(active.length>1?' ほか'+(active.length-1)+'種':''):'援軍の供給状況');
 }
+function updateObjectiveHUD() {
+  const data=game.objective, bar=$('goal-progress');
+  bar.closest('.objective').classList.toggle('viral',!game.stage.wound);
+  if(game.stage.wound) {
+    const wound=game.stage.wound;
+    const wait=Math.max(0,Math.ceil(wound.plateletStart+wound.plateletTravel-game.time));
+    const state=data.sealed?'傷口を封鎖':wait?'血小板到着まで '+wait+'秒':
+      data.deep||data.mouth>wound.sealLimit?'細菌を押し返すと封鎖が進行':'血小板が傷口を封鎖中';
+    str('health-label','深部防衛');
+    str('goal-title',state);
+    str('goal-detail','傷口 '+data.mouth+'体（'+wound.sealLimit+'体以下） ・ 深部 '+data.deep+'体 ・ 封鎖 '+Math.floor(data.seal*100)+'%');
+    bar.value=data.seal*100;
+    bar.setAttribute('aria-label','傷口の封鎖率');
+  } else {
+    const rules=game.stage.tissueRules;
+    const alarm=data.critical>0;
+    str('health-label','組織健全度');
+    str('goal-title',alarm?'組織が危機｜持ち直すまで '+Math.ceil(rules.criticalTime-data.critical)+'秒':
+      game.time<18?'遊離ウイルスを回収し、NK細胞を待つ':'感染細胞を排除すると、周囲の安全な組織が再生');
+    str('goal-detail','感染 '+game.infected+' ・ 遊離 '+game.germs.length+' ・ 再生中 '+data.repairing+' ・ 再生済 '+data.restored);
+    bar.value=data.critical/rules.criticalTime*100;
+    bar.setAttribute('aria-label','組織の危機進行度');
+  }
+}
 function updateHUD() {
   const active=game.player, def=CELLS[active.type];
   str('clock',formatTime(game.time));str('health',Math.ceil(game.health)+'%');
@@ -199,9 +223,9 @@ function updateHUD() {
   const next=game.nextSupply;
   const remainingStreams=game.supply.some(s=>s.end===undefined||game.time<s.end);
   str('next-wave',next?'あと'+Math.max(0,Math.ceil(next.next-game.time))+'秒':remainingStreams?'空き待ち':'終了');
-  updateSupplyHUD();
+  updateSupplyHUD();updateObjectiveHUD();
   const waiting=!game.remaining && game.incursions.length;
-  notice('incursion',waiting?'次の侵入まで '+Math.ceil(game.incursions[0][0]-game.time)+'秒':'');
+  notice('incursion',!game.stage.wound&&waiting?'次の感染波まで '+Math.ceil(game.incursions[0][0]-game.time)+'秒':'');
   const arrival=game.arrivalUntil>game.time;
   $('arrival').hidden=!arrival;
   if(arrival) str('arrival','援軍到着　'+game.arrivalNames.join('・'));
@@ -227,7 +251,8 @@ function updateHUD() {
     const d=CELLS[candidate.type];
     str('swap-info',(ready?'交代可能　':'交代準備中　')+d.name+'　体力 '+Math.ceil(candidate.hp)+' / '+d.hp+
       '　'+(risky?'消耗・死滅まで '+Math.ceil(candidate.exhaustedUntil-game.time)+'秒':ability(candidate,game.stage)));
-  } else str('swap-info','味方に近づくと交代できます');
+  } else str('swap-info',active.dead&&game.stage.wound?'操作できる援軍を待っています':
+    game.replacementUntil>game.time?'次の免疫細胞を操作中':'味方に近づくと交代できます');
   if(debugEnabled) {
     str('debug-stats','FPS '+Math.round(fps)+' / 更新 '+processing.toFixed(2)+'ms / 味方 '+game.alive+
       ' / 病原体 '+game.remaining+' / 死細胞 '+game.corpses.length+' / 炎症 '+Math.round(game.inflammation)+'%');
@@ -239,15 +264,19 @@ function end() {
   const won=game.result==='win', health=Math.ceil(game.health);
   const score=game.score;
   const grade=won?(score>=78?'S':score>=52?'A':score>=25?'B':'C'):'—';
-  if(won&&!debugEnabled) saveRecord(game.stage.id,{grade,score,time:game.time,scoring:2});
+  if(won&&!debugEnabled) saveRecord(game.stage.id,{grade,score,time:game.time,scoring:3});
   notice('result-status','');
   str('result-stage','STAGE 0'+(game.index+1)+'　'+game.stage.name);
   str('result-label',won?'ステージクリア！':'ゲームオーバー');
-  str('reason',won?'感染を制圧しました。':game.result==='cell'?'操作中の免疫細胞が力尽きました。':'組織健全度が0%になりました。');
+  const reason=won?(game.stage.wound?'血小板が傷口を塞ぎ、細菌の侵入を止めました。':'遊離ウイルスと感染細胞を排除しました。'):
+    game.result==='deep'?'細菌が真皮深部へ広がり、防衛ラインが崩れました。':
+      game.result==='cell'?'操作中の免疫細胞が力尽きました。':'感染による組織の機能低下が続きました。';
+  str('reason',reason);
   $('results').replaceChildren();
-  const entries=[['経過時間',formatTime(game.time)],['最終組織健全度',health+'%'],['排除した病原体',game.kills+'体'],
+  const entries=[['経過時間',formatTime(game.time)],[game.stage.wound?'最終深部防衛':'最終組織健全度',health+'%'],['排除した病原体',game.kills+'体'],
     ['交代回数',game.swaps+'回'],['味方の生存数',game.alive+'体'],['残った死細胞',game.corpses.length+'体'],
     ['炎症',Math.round(game.inflammation)+'%'],['総合評価',won?grade+'（'+score+'点）':grade]];
+  if(!game.stage.wound) entries.splice(2,0,['再生した組織',game.objective.restored+'区画']);
   for(const [title,value] of entries) {
     const dt=document.createElement('dt'), dd=document.createElement('dd');
     dt.textContent=title;dd.textContent=value;$('results').append(dt,dd);

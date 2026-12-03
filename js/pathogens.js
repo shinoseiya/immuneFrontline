@@ -1,12 +1,11 @@
 import { GERMS, RULES } from './config.js';
-import { distance, move, nearPoint, unit } from './geometry.js';
+import { distance, move, nearPoint, unit, visible } from './geometry.js';
 import { agedCorpse } from './cells.js';
 const interval = game => (RULES.splitMin+game.random()*(RULES.splitMax-RULES.splitMin))*(game.stage.splitScale??1);
 export function infect(game,tissue,antigen=game.stage.antigen) {
   if (!tissue || tissue.infected || tissue.dead) return false;
   tissue.infected=true; tissue.hp=55; tissue.antigen=antigen;
   tissue.produce=game.time+RULES.virusProduction+game.random()*3;
-  game.health-=RULES.infectionHit;
   game.fx('infect',tissue);
   return true;
 }
@@ -21,6 +20,7 @@ export function spawnGerm(game,type,x,y,antigen=game.stage.antigen) {
   const r=GERMS[type].r, pos=nearPoint(game.tissue,x,y,r,game.random);
   const g={...pos,r,id:game.id++,type,antigen,born:game.time,split:game.time+interval(game),
     heading:game.random()*Math.PI*2, shift:game.time, shield:false, neutralUntil:0, dead:false };
+  g.invasive=Boolean(game.stage.wound&&type==='normal'&&game.random()<game.stage.wound.advanceShare);
   game.germs.push(g);
   return g;
 }
@@ -30,8 +30,25 @@ export function killGerm(game,germ,byPlayer,cellType) {
   game.metrics.eliminate(germ.type,byPlayer,cellType);
   game.fx('pop',germ);
 }
+function bacterialDirection(game,germ) {
+  const wound=game.stage.wound;
+  if (germ.invasive&&(germ.headStart||game.time-germ.born>=wound.advanceAge)&&germ.y<wound.deepY+52) {
+    if(!germ.route?.length&&!(germ.replanAt>game.time)) {
+      germ.replanAt=game.time+1;
+      germ.route=game.nav.route(germ,{x:wound.x+(germ.id%3-1)*8,y:wound.deepY+48},germ.r);
+    }
+    const path=germ.route;
+    if(path?.length) {
+      while(path.length&&distance(germ,path[0])<1.5) path.shift();
+      for(let i=Math.min(path.length-1,5);i>0;i--) {
+        if(visible(game.tissue,germ,path[i],germ.r)) {path.splice(0,i);break;}
+      }
+      if(path.length) return unit(path[0].x-germ.x,path[0].y-germ.y);
+    }
+  }
+  return {x:Math.cos(germ.heading),y:Math.sin(germ.heading)};
+}
 export function tickPathogens(game,dt) {
-  let overflow=0;
   let bacteria=game.germs.filter(g=>g.type!=='virus'&&!g.dead).length;
   for (const g of [...game.germs]) {
     if (g.dead || g.caught) continue;
@@ -62,13 +79,14 @@ export function tickPathogens(game,dt) {
       continue;
     }
     if (g.shift<=game.time) {
-      const heading=Math.atan2(g.y-game.stage.source.y,g.x-game.stage.source.x);
-      g.heading=game.random()<.60?heading+(game.random()-.5)*2.9:game.random()*Math.PI*2;
+      const heading=game.stage.wound?Math.PI/2:Math.atan2(g.y-game.stage.source.y,g.x-game.stage.source.x);
+      g.heading=game.random()<.70?heading+(game.random()-.5)*2.9:game.random()*Math.PI*2;
       g.shift=game.time+.5+game.random()*1.5;
     }
     const beforeX=g.x,beforeY=g.y;
     const speed=g.type==='capsule'?RULES.capsuleSpeed:RULES.bacteriaSpeed;
-    move(game.tissue,g,Math.cos(g.heading),Math.sin(g.heading),speed,dt);
+    const direction=bacterialDirection(game,g);
+    move(game.tissue,g,direction.x,direction.y,speed,dt);
     game.metrics.totals.distanceBacteria+=Math.hypot(g.x-beforeX,g.y-beforeY);
     game.metrics.totals.secondsBacteria+=dt;
     if (!g.moving) g.shift=game.time;
@@ -82,11 +100,8 @@ export function tickPathogens(game,dt) {
           offspring.signalAt=g.signalAt;
           bacteria++; game.metrics.totals.bacteriaBorn++; game.fx('split',g);
         }
-      } else {
-        game.overflow=Math.min(RULES.bacteriaLimit,game.overflow+1);
       }
     }
-    if (g.type==='toxin') game.health-=RULES.tissueToxin*dt;
   }
   const infected=game.tissue.filter(t=>t.infected);
   for (const t of infected) {
@@ -98,15 +113,6 @@ export function tickPathogens(game,dt) {
       t.produce=game.time+RULES.virusProduction;
     }
   }
-  overflow=bacteria===RULES.bacteriaLimit ? game.overflow : 0;
-  if (!overflow && bacteria<RULES.bacteriaLimit) game.overflow=Math.max(0,game.overflow-dt*6);
   const aged=game.corpses.filter(c=>agedCorpse(game,c)).length;
   game.inflammation=Math.min(100,game.inflammation+aged*RULES.corpseInflammation*dt);
-  const pileDamage=Math.max(0,aged-RULES.corpsePileThreshold+1)*RULES.corpseTissueDamage;
-  const bacterialDamage=bacteria*RULES.tissueBacteria+
-    Math.max(0,bacteria-RULES.bacterialOverloadAt)*RULES.tissueBacterialOverload;
-  const viralDamage=infected.length*RULES.tissueInfected+
-    Math.max(0,infected.length-RULES.infectedOverloadAt)*RULES.tissueInfectedOverload;
-  game.health-=dt*(bacterialDamage+viralDamage+
-    overflow*RULES.tissueOverflow+game.inflammation*RULES.tissueInflammation+pileDamage);
 }

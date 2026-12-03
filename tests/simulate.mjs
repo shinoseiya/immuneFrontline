@@ -71,7 +71,7 @@ function choose(game,mode) {
 }
 function run(index,seed,policy) {
   const game=new Game(index,{random:randomFrom(seed),allAI:policy==='allAI'});
-  let path=[], nextPlan=0;
+  let path=[], nextPlan=0, minHealth=game.health, maxDeep=0;
   const active=policy==='simple'||policy==='tactical';
   while(game.time<240&&!game.result) {
     if(active&&game.time+1e-8>=nextPlan) {
@@ -85,6 +85,7 @@ function run(index,seed,policy) {
       }
     }
     game.tick(dt,path.length?unit(path[0].x-cell.x,path[0].y-cell.y):undefined);
+    minHealth=Math.min(minHealth,game.health);maxDeep=Math.max(maxDeep,game.objective.deep??0);
   }
   const round=x=>Number(x.toFixed(2));
   const metrics=game.metrics;
@@ -92,6 +93,7 @@ function run(index,seed,policy) {
   return {stage:game.stage.id,seed,policy,result:game.result??'timeout',time:round(duration),health:round(game.health),
     maxPathogens:metrics.peak.pathogens,maxBacteria:metrics.peak.bacteria,maxInfected:metrics.peak.infected,
     maxAreaPct:round(metrics.peak.areaPct),maxAllies:metrics.peak.allies,
+    minHealth:round(minHealth),maxDeep,objective:{...game.objective},
     turnAt:metrics.turnAt===null?null:round(metrics.turnAt),swaps:game.swaps,
     effectiveElimination:round(game.kills/duration),effectiveCapacitySupply:round(totals.capacitySupplied/duration),
     meanBacteriaSpeed:totals.secondsBacteria?round(totals.distanceBacteria/totals.secondsBacteria):null,

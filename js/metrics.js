@@ -71,7 +71,7 @@ export class BattleMetrics {
       .reduce((sum,stream)=>sum+Math.min(stream.count,slots(game,stream))*(CELLS[stream.type].capacity??0)/stream.interval,0);
     return {time:game.time,health:game.health,inflammation:game.inflammation,
       pathogens:game.remaining,bacteria:game.germs.filter(g=>g.type!=='virus').length,infected:game.infected,
-      areaPct:game.front.area*100,frontReach:game.front.reach,
+      areaPct:game.front.area*100,frontReach:game.front.reach,objective:{...game.objective},
       alive:live.length,ready:live.filter(c=>c.capacity===undefined||c.capacity>0).length,
       exhausted:live.filter(c=>c.exhaustedUntil!==null).length,deadCells:game.corpses.length,
       capacity:live.reduce((sum,c)=>sum+(c.capacity??0),0),nominal,available,
