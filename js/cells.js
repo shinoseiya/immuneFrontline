@@ -5,7 +5,7 @@ export function makeCell(game,type,x,y,hold=false) {
   const pos=nearPoint(game.tissue,x,y,def.r,game.random);
   const cell={ ...pos, id:game.id++, type, r:def.r, hp:def.hp, capacity:def.capacity,
     antigen:game.stage.antigen, cooldown:0, harm:0, effect:0, moving:false,
-    dead:false, exhaustedUntil:null, cleanupAt:0,
+    dead:false, exhaustedUntil:null, cleanupAt:0, born:game.time, lastBacteriaMeal:null, travelSinceMeal:0,
     arrival:hold?game.time+(type==='neut'?RULES.neutSpawnHold:RULES.aiSpawnHold):game.time, planAt:0, route:[] };
   game.allies.push(cell);
   return cell;
@@ -25,6 +25,9 @@ export function cellState(cell) {
   if (cell.meal) return 'feeding';
   return cell.moving?'moving':'normal';
 }
+export function supplyActive(cell) {
+  return !cell.dead&&(cell.type!=='neut'||cell.capacity>0);
+}
 export function lowCapacity(cell) {
   return cell.type==='neut' && cell.capacity<=RULES.neutLowCapacity;
 }
@@ -42,7 +45,7 @@ export function addCorpse(game,{x,y},type,r) {
 export function agedCorpse(game,corpse) {
   return !corpse.dead && game.time-corpse.born>=RULES.corpseGrace;
 }
-export function loseCell(game,cell) {
+export function loseCell(game,cell,cause='combat') {
   if (cell.dead) return;
   cell.hp=0; cell.dead=true; cell.moving=false; cell.route=[]; cell.focus=null;
   if (cell.meal) {
@@ -50,5 +53,6 @@ export function loseCell(game,cell) {
     delete cell.meal;
   }
   addCorpse(game,cell,cell.type,cell.r*.72);
+  game.metrics.death(cell,cause);
   game.fx('loss',cell);
 }

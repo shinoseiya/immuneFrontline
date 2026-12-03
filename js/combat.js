@@ -24,7 +24,7 @@ function nearest(items,origin) {
 }
 function phagocytose(game,cell,multiplier) {
   if (cell.meal && game.time>=cell.meal.done) {
-    const food=cell.meal.food;
+    const {food,byPlayer}=cell.meal;
     delete cell.meal;
     cell.cooldown=0;
     if (food.corpse) {
@@ -32,7 +32,7 @@ function phagocytose(game,cell,multiplier) {
       game.inflammation=Math.max(0,game.inflammation-RULES.cleanupInflammation);
       cell.cleanupAt=game.time+RULES.cleanupInterval*multiplier;
       game.fx('clean',food);
-    } else killGerm(game,food);
+    } else killGerm(game,food,byPlayer,cell.type);
   }
   if (cell.meal || cell.cooldown>0) return;
   const inReach=g=>distance(cell,g)<=phagoRange(cell,g);
@@ -44,13 +44,14 @@ function phagocytose(game,cell,multiplier) {
   if (!food) return;
   const duration=(food.corpse?RULES.cleanupTime:food.type==='capsule'&&!food.shield?RULES.capsuleTime:RULES.phagoTime)*multiplier;
   if (!food.corpse) {
-    cell.capacity-=phagoCost(game,cell,food);
+    const cost=phagoCost(game,cell,food);
+    cell.capacity-=cost;game.metrics.charged(game,cell,food,cost);
     startExhaustion(game,cell);
   }
   food.caught=cell;
   cell.effect=duration;
   cell.cooldown=duration;
-  cell.meal={food,started:game.time,done:game.time+duration};
+  cell.meal={food,started:game.time,done:game.time+duration,byPlayer:cell===game.player&&!game.allAI};
   if (!food.corpse) game.fx('eat',cell);
 }
 function emitAntibody(game,cell) {
@@ -59,7 +60,7 @@ function emitAntibody(game,cell) {
   const target=nearest(options,cell);
   const angle=game.random()*Math.PI*2;
   game.antibodies.push({x:cell.x,y:cell.y,target,dx:Math.cos(angle),dy:Math.sin(angle),
-    life:RULES.antibodyLife,antigen:cell.antigen});
+    life:RULES.antibodyLife,antigen:cell.antigen,byPlayer:cell===game.player&&!game.allAI});
   game.fx('antibody',cell);
 }
 export function tickCombat(game,dt) {
@@ -83,6 +84,7 @@ export function tickCombat(game,dt) {
           target.dead=true; target.infected=false;
           addCorpse(game,target,'tissue',7);
           game.kills++;
+          game.metrics.eliminate('infected',cell===game.player&&!game.allAI,cell.type);
           game.fx('pop',target);
         }
       }
@@ -115,7 +117,10 @@ export function tickCombat(game,dt) {
     const t=a.target;
     if (t && !t.dead && !t.caught && !t.shield && !t.neutralUntil) {
       if (distance(a,t)<t.r+3) {
-        if (t.type==='virus'&&a.antigen===t.antigen) t.neutralUntil=game.time+RULES.neutralizedTime;
+        if (t.type==='virus'&&a.antigen===t.antigen) {
+          t.neutralUntil=game.time+RULES.neutralizedTime;
+          t.neutralizedByPlayer=a.byPlayer;game.metrics.totals.neutralized++;
+        }
         if (t.type!=='virus') t.shield=true;
         a.life=0; game.fx('mark',t);
         continue;

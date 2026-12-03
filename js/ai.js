@@ -35,9 +35,10 @@ function vesselEdge(game) {
   return game.stage.entry.y-RULES.vesselMargin;
 }
 function plan(game,cell) {
-  const def=CELLS[cell.type], active=game.player;
+  const def=CELLS[cell.type], active=game.player.dead?game.stage.start:game.player;
   const lowHealth=cell.hp/def.hp<RULES.aiRetreatHP;
-  const disease=game.germs.filter(g=>!g.dead&&!g.caught);
+  const disease=game.germs.filter(g=>!g.dead&&!g.caught&&
+    (!(g.signalAt>game.time)||distance(cell,g)<=RULES.aiLocalSignalRange));
   cell.focus=null;
   if (cell.type==='neut') {
     const edge=vesselEdge(game);
@@ -85,7 +86,7 @@ function plan(game,cell) {
 }
 export function tickAI(game,dt) {
   for (const cell of game.allies) {
-    if (cell.dead || cell===game.player) continue;
+    if (cell.dead || cell===game.player&&!game.allAI) continue;
     if (cellState(cell)==='exhausted'||game.time<cell.arrival) { cell.moving=false; continue; }
     if (game.time>=cell.planAt) {
       cell.planAt=game.time+RULES.aiInterval+((cell.id%7)*.011);

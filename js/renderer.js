@@ -20,6 +20,27 @@ function vessel(ctx) {
     ctx.stroke();ctx.setLineDash([]);
   }
 }
+function drawFront(ctx,front) {
+  const {size,columns,rows,tiles}=front;
+  ctx.lineWidth=1.15;
+  ctx.strokeStyle='#a13f687d';
+  ctx.setLineDash([3,3]);
+  for(let i=0;i<tiles.length;i++) {
+    const intensity=tiles[i];
+    if(!intensity) continue;
+    const col=i%columns,row=Math.floor(i/columns),x=col*size,y=row*size;
+    const bottom=Math.min(WORLD.height,y+size),right=x+size;
+    ctx.fillStyle='rgba(164,48,98,'+(.045+intensity*.019)+')';
+    ctx.fillRect(x,y,size,bottom-y);
+    ctx.beginPath();
+    if(col===0||!tiles[i-1]) {ctx.moveTo(x,y);ctx.lineTo(x,bottom);}
+    if(col===columns-1||!tiles[i+1]) {ctx.moveTo(right,y);ctx.lineTo(right,bottom);}
+    if(row===0||!tiles[i-columns]) {ctx.moveTo(x,y);ctx.lineTo(right,y);}
+    if(row===rows-1||!tiles[i+columns]) {ctx.moveTo(x,bottom);ctx.lineTo(right,bottom);}
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
 function tissueCell(ctx,o,i) {
   if (o.dead) {
     circle(ctx,o.x,o.y,o.r*.92,'#b974903a','#be7995',1.2); return;
@@ -65,6 +86,7 @@ export class Renderer {
     const c=this.ctx;
     c.setTransform(this.canvas.width/w,0,0,this.canvas.height/h,0,0);
     c.drawImage(this.back,0,0);
+    drawFront(c,game.front);
     const {x,y}=game.stage.source;
     const sourceGlow=c.createRadialGradient(x,y,1,x,y,43);
     sourceGlow.addColorStop(0,game.index?'#bc65a8c0':'#ed696bbb');sourceGlow.addColorStop(1,'#ef7b9300');
@@ -74,6 +96,7 @@ export class Renderer {
     c.font='bold 9px sans-serif';c.textAlign='center';c.fillStyle='#803f60';
     c.fillText(game.index?'感染源':'傷口',x,y-14);
     c.fillStyle='#803f60';c.fillText('血管・援軍入口',180,529);
+    for(const {x,y} of game.stage.entries??[game.stage.entry]) circle(c,x,y,4,'#fff7d3b5','#bd7792',.9);
     if(game.inflammation>0) {
       for(const corpse of game.corpses) if (agedCorpse(game,corpse)) circle(c,corpse.x,corpse.y,19,'#ed63712f');
     }

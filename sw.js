@@ -1,10 +1,10 @@
 const prefix='immune-frontline:'+self.registration.scope+':';
-const version=prefix+'v4';
+const version=prefix+'v6';
 const shell=[
   './','./index.html','./style.css','./manifest.json','./icons/icon-192.png','./icons/icon-512.png',
   './js/main.js','./js/config.js','./js/game.js','./js/renderer.js','./js/characters.js',
   './js/input.js','./js/sensor.js','./js/cells.js','./js/pathogens.js','./js/combat.js',
-  './js/geometry.js','./js/ai.js','./js/stages.js','./js/audio.js','./js/storage.js'
+  './js/geometry.js','./js/supply.js','./js/front.js','./js/metrics.js','./js/ai.js','./js/stages.js','./js/audio.js','./js/storage.js'
 ];
 const urls=new Set(shell.map(path=>new URL(path,self.registration.scope).href));
 self.addEventListener('install',event=>{

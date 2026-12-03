@@ -62,12 +62,17 @@
         <div><span>経過</span><b id="clock">0:00</b></div>
         <div><span>組織健全度</span><b id="health">100%</b></div>
         <div><span>病原体</span><b id="germs">0</b></div>
+        <div><span>感染領域</span><b id="front-area">0%</b></div>
         <div><span>次の援軍</span><b id="next-wave">あと15秒</b></div>
       </div>
+      <details id="supply-details" class="supply-status">
+        <summary id="supply-summary">援軍の供給状況</summary>
+        <div id="supply-types" class="supply-types"></div>
+      </details>
     </header>
     <div class="battle">
       <div class="field">
-        <canvas id="world" width="360" height="540" aria-label="戦場。青い輪が操作中の細胞です。" role="img"></canvas>
+        <canvas id="world" width="360" height="540" aria-label="戦場。青い輪が操作中の細胞、赤紫の境界が感染前線です。" role="img"></canvas>
         <p id="incursion" class="incursion" role="status" hidden></p><p id="arrival" class="arrival" role="status" hidden></p>
         <p id="sensor-warning" class="sensor-warning" hidden>傾斜信号が途絶えました。移動を停止しています。</p>
       </div>

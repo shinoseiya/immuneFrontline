@@ -59,7 +59,7 @@ input[type=checkbox]{accent-color:var(--accent);width:17px;height:17px}
 #start span{font-size:.78rem;margin-right:5px}
 .footer-notes{font-size:.75rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:5px 16px;justify-content:center}
 .notice{background:#ffe9da;border:1px solid #e5b6ae;border-radius:9px;padding:8px 10px;color:#763748;font-size:.86rem;margin:6px 0 12px}
-body.in-battle{overflow:hidden;touch-action:none}
+body.in-battle{overflow:hidden}
 .play{margin:auto;width:min(100%,520px);height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:7px 10px 8px;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:6px}
 .game-heading,.game-heading>div,.metrics,.cell-hud{display:flex;align-items:center}
 .game-heading{justify-content:space-between;margin-bottom:5px}
@@ -71,6 +71,10 @@ body.in-battle{overflow:hidden;touch-action:none}
 .metrics div+div{border-left:1px solid var(--line)}
 .metrics span{font-size:.7rem;color:var(--muted);font-weight:680}
 .metrics b{font-size:.87rem;color:var(--accent-dark)}
+.supply-status{border:1px solid var(--line);border-radius:9px;background:var(--paper);margin-top:4px;padding:3px 8px;font-size:.76rem}
+.supply-status summary{cursor:pointer;color:var(--accent-dark);font-weight:740}
+.supply-types{display:grid;grid-template-columns:1fr 1fr;gap:3px 9px;margin-top:4px}
+.supply-types span[data-state=full]{color:var(--muted)}
 .battle{display:grid;place-items:center;min-height:0;container-type:size}
 .field{width:min(100%,calc(100cqh * 2 / 3));aspect-ratio:2/3;position:relative;overflow:hidden;border:1px solid #b96d8f;border-radius:14px;box-shadow:0 3px 12px #8f4c6940;background:#facbd2}
 #world:focus{outline:none}
@@ -126,6 +130,12 @@ dialog::backdrop{background:#4728419c}
 .debug{position:fixed;top:8px;left:8px;z-index:5;width:min(250px,95vw);background:#fff8ef;padding:9px;border:2px solid #be91b2;border-radius:10px;font-size:.78rem;touch-action:manipulation}
 .debug button,.debug select{font-size:.76rem;margin:2px}
 .debug summary{cursor:pointer;font-weight:bold}
+.debug{width:min(330px,95vw);max-height:calc(100dvh - 16px);overflow:auto;touch-action:pan-y}
+.debug fieldset{margin:6px 0;padding:5px;border:1px solid var(--line);border-radius:5px}
+.debug-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.debug-grid label{display:flex;align-items:center;justify-content:space-between;gap:3px}
+.debug-grid input{width:4em}
+.debug pre{white-space:pre-wrap;font:inherit;margin:3px 0 7px}
 @media(max-width:690px){
   #title-art{display:none}#title-art-mobile{display:block}
   .menu{width:calc(100% - 24px);padding:12px 0 16px}
