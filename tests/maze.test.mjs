@@ -34,6 +34,32 @@ test('three distinct exits from the initial arena lead independently to rescue',
   assert.ok(lengths.every(n=>n>0));
   assert.ok(new Set(lengths).size>=2);
 });
+
+test('the new side circuit offers two independent macrophage routes',()=>{
+  const {nav}=new Game();
+  const start=nav.node(center([3,52]),true),end=nav.node(center([8,61]),true);
+  const bounds=i=>{const y=Math.floor(i/nav.cols),x=i%nav.cols;return y>=50&&y<=62&&x>=2&&x<=9;};
+  const bypass=upper=>traverse(nav.links,start,i=>{
+    const y=Math.floor(i/nav.cols),x=i%nav.cols;
+    return bounds(i)&&(x!==6||(upper?y<=54:y>=60));
+  })[end];
+  assert.ok(bypass(true)>0);
+  assert.ok(bypass(false)>0);
+});
+test('surface arena wall forces a turn and leaves two ways around',()=>{
+  const {nav}=new Game();
+  const above=center([17,71]),below=center([17,77]);
+  assert.ok(!nav.visible(above,below,10));
+  const a=nav.node(above,true),b=nav.node(below,true);
+  for(const left of [true,false]) {
+    const distance=traverse(nav.links,a,i=>{
+      const y=Math.floor(i/nav.cols),x=i%nav.cols;
+      return y>=65&&y<=78&&x>=8&&x<=21&&(y!==74||(left?x<15:x>18));
+    })[b];
+    assert.ok(distance>6,left?'left approach':'right approach');
+  }
+});
+
 test('exact swept collision stops a diagonal at solid tissue corners',()=>{
   const {nav}=new Game();
   const a=center([15,26]),wall=center([10,25]);
