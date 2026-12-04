@@ -1,9 +1,9 @@
 import { GERMS,WORLD } from './config.js';
 import { distance,unit } from './geometry.js';
 const interval=game=>Math.max(.5,game.rules.division+(game.random()*2-1)*game.rules.divisionJitter);
-export function spawnGerm(game,type,x,y) {
+export function spawnGerm(game,type,x,y,placed=false) {
   if(!GERMS[type]||game.germs.length>=game.rules.bacteriaLimit) return null;
-  const pos=game.nav.open({x,y}), roll=game.random(), rules=game.rules;
+  const pos=placed?{x,y}:game.nav.open({x,y}), roll=game.random(), rules=game.rules;
   const behavior=roll<rules.pursueShare?'pursue':roll<rules.pursueShare+rules.colonyShare?'seed':
     roll<rules.pursueShare+rules.colonyShare+rules.spreadShare?'spread':'wound';
   const germ={...pos,id:game.id++,type,r:GERMS[type].r,navR:WORLD.clearance,behavior,born:game.time,
@@ -22,8 +22,22 @@ export function killGerm(game,germ,byPlayer) {
 }
 function destination(game,germ) {
   const rules=game.rules;
-  if(game.phase!=='fight'&&germ.behavior==='pursue'&&distance(germ,game.red)<rules.chaseRange) {
-    return game.nav.toward(germ,{x:game.red.x+((germ.id%5)-2)*9,y:game.red.y-3},germ.navR);
+  germ.sprinting=false;
+  if(game.phase!=='fight'&&germ.behavior==='pursue') {
+    const red=game.red;
+    if(distance(germ,red)<rules.chaseRange&&game.nav.visible(germ,red,germ.navR)) {
+      germ.sighting={x:red.x,y:red.y};germ.alertUntil=game.time+rules.chaseMemory;
+      if(!(germ.burstReady>game.time)) {
+        germ.burstEnd=game.time+rules.chaseBurst;
+        germ.burstReady=germ.burstEnd+rules.chaseRest;
+      }
+      germ.sprinting=germ.burstEnd>game.time;
+      return red;
+    }
+    if(germ.burstEnd>game.time) germ.burstEnd=game.time;
+    if(germ.alertUntil>game.time&&distance(germ,germ.sighting)>8) {
+      return game.nav.toward(germ,germ.sighting,germ.navR);
+    }
   }
   if(germ.behavior==='seed'&&germ.colony) {
     if(distance(germ,germ.colony)>42) return game.nav.toward(germ,germ.colony,germ.navR);
@@ -44,14 +58,17 @@ export function tickPathogens(game,dt) {
     if(germ.dead||germ.caught) continue;
     if(game.time>=germ.planAt) {
       germ.goal=destination(game,germ);
-      germ.planAt=game.time+rules.chaseTurn+(germ.id%9)*.022;
+      const turning=germ.behavior==='pursue'&&game.phase!=='fight'?.18:rules.chaseTurn;
+      germ.planAt=game.time+turning+(germ.id%9)*.022;
     }
-    if(germ.goal&&distance(germ,germ.goal)>1.5) {
+    const targetDistance=germ.goal?distance(germ,germ.goal):0;
+    const stopDistance=germ.sprinting?8:0;
+    if(targetDistance>stopDistance+1.5) {
       const dir=unit(germ.goal.x-germ.x,germ.goal.y-germ.y);
-      const speed=germ.behavior==='pursue'&&game.phase!=='fight'?rules.chaseSpeed:
+      const speed=germ.sprinting?rules.chaseSpeed:germ.alertUntil>game.time&&game.phase!=='fight'?rules.chaseSearchSpeed:
         germ.behavior==='seed'||germ.behavior==='spread'?rules.spreadSpeed:rules.bacteriaSpeed;
       const previous={x:germ.x,y:germ.y};
-      nav.move(germ,dir.x,dir.y,Math.min(speed,distance(germ,germ.goal)/dt),dt);
+      nav.move(germ,dir.x,dir.y,Math.min(speed,(targetDistance-stopDistance)/dt),dt);
       game.metrics.totals.distanceBacteria+=distance(previous,germ);
       game.metrics.totals.secondsBacteria+=dt;
     }
@@ -60,17 +77,20 @@ export function tickPathogens(game,dt) {
     if(game.germs.length>=rules.bacteriaLimit) continue;
     let neighbors=0;
     for(const other of germSpace.near(germ.x,germ.y,rules.densityRadius)) {
-      if(!other.caught&&!other.dead&&distance(other,germ)<=rules.densityRadius) neighbors++;
+      if(!other.caught&&!other.dead&&distance(other,germ)<=rules.densityRadius&&nav.visible(germ,other)) neighbors++;
     }
     if(neighbors>=rules.localCap||neighbors>2&&game.random()<(neighbors-2)*rules.localCompetition) continue;
     const angle=game.random()*Math.PI*2;
-    const child=spawnGerm(game,germ.type,germ.x+Math.cos(angle)*18,germ.y+Math.sin(angle)*18);
-    if(child) {
-      const node=nav.node(child,true);
-      if(node>=0) {
+    for(let i=0;i<8;i++) {
+      const heading=angle+i*Math.PI/4;
+      const point={x:germ.x+Math.cos(heading)*18,y:germ.y+Math.sin(heading)*18};
+      if(!nav.visible(germ,point,germ.navR)||nav.node(point)<0) continue;
+      const child=spawnGerm(game,germ.type,point.x,point.y,true);
+      if(child) {
         game.metrics.totals.bacteriaBorn++;
         game.fx('split',germ,child);
       }
+      break;
     }
   }
 }

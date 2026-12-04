@@ -1,4 +1,4 @@
-import { clamp,distance } from './geometry.js';
+import { clamp } from './geometry.js';
 export function makeFront(nav) {
   const size=nav.points.length;
   return {infection:new Float32Array(size),inflammation:new Float32Array(size),
@@ -13,15 +13,8 @@ export function updateFront(game) {
     front.density.fill(0);
     for(const g of game.germs) {
       if(g.dead||g.caught) continue;
-      const center=nav.node(g,true);
-      if(center<0) continue;
-      const c=center%nav.cols,r=Math.floor(center/nav.cols);
-      for(let y=Math.max(0,r-2);y<=Math.min(nav.rows-1,r+2);y++) {
-        for(let x=Math.max(0,c-2);x<=Math.min(nav.cols-1,c+2);x++) {
-          const i=y*nav.cols+x;
-          if(distance(g,nav.points[i])<=26) front.density[i]++;
-        }
-      }
+      const center=nav.tileAt(g.x,g.y);
+      for(const i of nav.infectionPatch[center]??[]) front.density[i]++;
     }
     for(const corpse of game.corpses) if(!corpse.dead&&game.time-corpse.born>rules.corpseGrace) {
       const i=nav.node(corpse,true);if(i>=0) front.inflammation[i]+=dt*.12;
@@ -39,8 +32,8 @@ export function updateFront(game) {
       if(front.infection[i]>.15) count++;
       front.peakDensity=Math.max(front.peakDensity,density);
     }
-    game.health=clamp(100*(1-4*damaged/front.damage.length),0,100);
-    front.area=count/front.infection.length;
+    game.health=clamp(100*(1-4*damaged/nav.floorCount),0,100);
+    front.area=count/nav.floorCount;
   }
   if(game.time+1e-8<front.nextSignal) return;
   front.nextSignal=game.time+rules.signalInterval;

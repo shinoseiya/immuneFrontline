@@ -1,42 +1,49 @@
 import { WORLD } from './config.js';
-import { SECTIONS } from './stages.js';
+import { TILE } from './maze.js';
 import { antibody,circle,drawCell,drawGerm } from './characters.js';
 import { clamp } from './geometry.js';
 
-function tissue(c,t,i) {
-  const x=t.x,y=t.y,r=t.r,gradient=c.createRadialGradient(x-r*.3,y-r*.65,2,x,y,r*1.2);
-  gradient.addColorStop(0,'#ffe4d4');gradient.addColorStop(1,i%3===0?'#e39baf':'#d993ad');
-  circle(c,x+1,y+3,r,'#8c426525');
-  circle(c,x,y,r,gradient,'#bd7797',1.2);
-  circle(c,x,y,r-3,null,'#fff2e8b0',1);
-  circle(c,x+r*.16,y-r*.10,r*.29,'#d3829f8a','#b36c9355');
-  for(let j=0;j<4;j++) {
-    const angle=i*.8+j*1.6;
-    circle(c,x+Math.cos(angle)*r*.66,y+Math.sin(angle)*r*.66,1.2,'#ae608054');
+const terrainInk={
+  [TILE.path]:'#ffe0cd',[TILE.plaza]:'#ffebd5',[TILE.room]:'#ffe8dd',
+  [TILE.wound]:'#f3b4b2',[TILE.spawn]:'#ffebd5',
+  [TILE.rescue]:'#d9efda',[TILE.vessel]:'#ec9fae'
+};
+function terrainCanvas(maze) {
+  const image=document.createElement('canvas'),s=maze.tileSize;
+  image.width=maze.cols*s;image.height=maze.rows*s;
+  const c=image.getContext('2d'),{tiles,cols}=maze;
+  for(let i=0;i<tiles.length;i++) {
+    const x=i%cols*s,y=Math.floor(i/cols)*s,code=tiles[i];
+    if(code!==TILE.wall) {c.fillStyle=terrainInk[code];c.fillRect(x,y,s,s);continue;}
+    c.fillStyle=(i%7===0?'#d083a4':'#d68aa9');c.fillRect(x,y,s,s);
+    if(i%3===0) {
+      circle(c,x+5.5,y+5.5,4.7,'#e396b090','#b9658c60',.65);
+      circle(c,x+5.7,y+5.4,1.55,'#ac628c9f');
+    } else if(i%3===1) {
+      circle(c,x+7.3,y+5.6,3.2,'#e9a1b060','#b9658c60',.6);
+      circle(c,x+7.3,y+5.6,1.2,'#ad668c93');
+    }
+    // Keep the boundary ink inside the solid tile.
+    c.fillStyle='#9d537f';
+    if(y>0&&tiles[i-cols]!==TILE.wall) c.fillRect(x,y,s,1.8);
+    if(y<image.height-s&&tiles[i+cols]!==TILE.wall) c.fillRect(x,y+s-1.8,s,1.8);
+    if(x>0&&tiles[i-1]!==TILE.wall) c.fillRect(x,y,1.8,s);
+    if(x<image.width-s&&tiles[i+1]!==TILE.wall) c.fillRect(x+s-1.8,y,1.8,s);
   }
+  return image;
 }
 function anatomy(c,game,top) {
-  const stop=top+WORLD.view;
-  for(const {y,name} of SECTIONS) if(y>=top-25&&y<=stop+18) {
-    c.fillStyle='#f9d7dcaf';c.fillRect(0,y,WORLD.width,20);
-    c.fillStyle='#914461';c.font='bold 10px sans-serif';c.textAlign='left';c.fillText(name,13,y+14);
+  const {source,rescue,entries}=game.stage,stop=top+WORLD.view;
+  c.font='bold 12px sans-serif';c.textAlign='center';
+  if(top<source.y+32) {
+    c.fillStyle='#7d3a59';
+    c.fillText('傷口',source.x,source.y+5);
   }
-  if(top<112) {
-    c.fillStyle='#e3a48a';c.fillRect(0,0,WORLD.width,26);
-    c.fillStyle='#ffcbb2';c.fillRect(0,4,WORLD.width,8);
-    c.beginPath();c.moveTo(115,0);c.lineTo(243,0);c.quadraticCurveTo(217,92,183,122);
-    c.quadraticCurveTo(146,100,115,0);c.fillStyle='#b76081';c.fill();
-    c.fillStyle='#ffebdc';c.font='bold 13px sans-serif';c.textAlign='center';c.fillText('皮膚の傷口',180,28);
-  }
-  if(stop>game.stage.rescue.y-100) {
-    const y=game.stage.rescue.y;
-    circle(c,180,y,game.stage.rescueRadius,'#a9ead78c','#67af9b',2);
-    circle(c,180,y,game.stage.rescueRadius-6,null,'#fffbe7',1.4);
-    c.font='bold 13px sans-serif';c.textAlign='center';c.fillStyle='#38675c';c.fillText('救援地点',180,y-19);
-    c.beginPath();c.moveTo(-10,2658);c.bezierCurveTo(80,2602,235,2724,370,2641);
-    c.lineCap='round';
-    for(const [w,style] of [[32,'#c57998'],[27,'#f4a9b9'],[19,'#fbc8c4']]) {c.lineWidth=w;c.strokeStyle=style;c.stroke();}
-    for(const point of game.stage.entries) circle(c,point.x,point.y,4.8,'#fff7d3','#ba728e',1);
+  if(stop>rescue.y-56) {
+    circle(c,rescue.x,rescue.y,game.stage.rescueRadius,'#a9ead758','#67af9b',1.6);
+    c.fillStyle='#38675c';c.fillText('救援地点',rescue.x,rescue.y-20);
+    c.fillStyle='#833a62';c.fillText('血管',rescue.x,rescue.y+65);
+    for(const p of entries) circle(c,p.x,p.y,4.5,'#fff7d3','#ba728e',1);
   }
 }
 function drawLayers(c,game,top) {
@@ -67,17 +74,20 @@ export class Renderer {
     const width=Math.round(w*ratio),height=Math.round(v*ratio);
     if(canvas.width!==width||canvas.height!==height) {canvas.width=width;canvas.height=height;}
     c.setTransform(width/w,0,0,height/v,0,0);
-    const gradient=c.createLinearGradient(0,0,w,v);
-    gradient.addColorStop(0,'#ffd9cd');gradient.addColorStop(1,'#edb3cb');
-    c.fillStyle=gradient;c.fillRect(0,0,w,v);
+    if(this.maze!==game.stage.maze) {
+      this.maze=game.stage.maze;this.terrain=terrainCanvas(this.maze);
+    }
+    c.drawImage(this.terrain,0,top,w,v,0,0,w,v);
     c.save();c.translate(0,-top);
     const on=o=>o.y>=top-65&&o.y<=top+v+65;
     for(let row=Math.floor(top/40);row<Math.ceil((top+v)/40);row++) {
-      for(let n=0;n<16;n++) circle(c,(row*97.1+n*79.8)%w,row*40+(n*23)%40,n%4===0?1.5:.75,'#fff3e08b');
+      for(let n=0;n<12;n++) {
+        const x=(row*97.1+n*79.8)%w,y=row*40+(n*23)%40;
+        if(this.maze.tiles[game.nav.tileAt(x,y)]!==TILE.wall) circle(c,x,y,n%4===0?1.5:.75,'#fffaf1a0');
+      }
     }
-    anatomy(c,game,top);
     drawLayers(c,game,top);
-    for(const t of game.tissue) if(on(t)) tissue(c,t,t.id);
+    anatomy(c,game,top);
     for(const corpse of game.corpses) if(on(corpse)) {
       const a=corpse.caught,m=a?.meal;
       const f=m?clamp((game.time-m.started)/(m.done-m.started),0,1):0;
@@ -137,13 +147,12 @@ export class Renderer {
   map(game,top) {
     const {mini}=this,c=mini.getContext('2d'),w=mini.width,h=mini.height;
     const sx=w/WORLD.width,sy=h/WORLD.height;
-    c.fillStyle='#4e344c';c.fillRect(0,0,w,h);
-    c.fillStyle='#5da879';
+    c.drawImage(this.terrain,0,0,w,h);
+    c.fillStyle='#47945b';
     const {nav,front}=game;
     for(let i=0;i<front.infection.length;i++) if(front.infection[i]>.19) {
       const p=nav.points[i];c.fillRect((p.x-6)*sx,(p.y-6)*sy,12*sx+1,12*sy+1);
     }
-    for(const t of game.tissue) circle(c,t.x*sx,t.y*sy,Math.max(2,t.r*sy),'#bc8da7');
     c.fillStyle='#ee937e';c.fillRect(0,0,w,5);
     c.fillStyle='#88e3c8';c.fillRect(0,h-9,w,5);
     for(const a of game.allies) circle(c,a.x*sx,a.y*sy,1.75,'#d4e6ff');

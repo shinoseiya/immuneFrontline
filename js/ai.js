@@ -116,7 +116,14 @@ export function tickAI(game,dt) {
       }
     }
     const direction=unit(x,y);
-    nav.move(cell,direction.x,direction.y,Math.min(cellSpeed(game,cell),Math.max(8,Math.hypot(x,y))/dt),dt);
+    const speed=cellSpeed(game,cell);
+    nav.move(cell,direction.x,direction.y,Math.min(speed,Math.hypot(x,y)/dt),dt);
+    // Separation helps in plazas and yields to the route in tight passages.
+    if(!cell.moving&&distance(cell,p)>1) {
+      const direct=unit(p.x-cell.x,p.y-cell.y);
+      nav.move(cell,direct.x,direct.y,Math.min(speed,distance(cell,p)/dt),dt);
+      cell.nextPath=0;
+    }
   }
   game.guided=game.allies.filter(c=>!c.dead&&c!==player&&c.guided&&supplyActive(c)).length;
 }

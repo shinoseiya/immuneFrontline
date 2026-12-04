@@ -1,4 +1,5 @@
 import { WORLD } from './config.js';
+import { TILE } from './maze.js';
 export const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 export function unit(x,y) {
@@ -25,37 +26,81 @@ export class Spatial {
     }
   }
 }
+function segmentBox(ax,ay,dx,dy,l,t,r,b) {
+  let from=0,to=1;
+  if(dx===0) {if(ax<l||ax>r) return false;}
+  else {
+    const a=(l-ax)/dx,z=(r-ax)/dx;
+    from=Math.max(from,Math.min(a,z));to=Math.min(to,Math.max(a,z));
+  }
+  if(dy===0) return ay>=t&&ay<=b&&from<=to;
+  const a=(t-ay)/dy,z=(b-ay)/dy;
+  return Math.max(from,Math.min(a,z))<=Math.min(to,Math.max(a,z));
+}
+function segmentCircle(ax,ay,dx,dy,x,y,r) {
+  const t=clamp(((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1),0,1);
+  return (ax+dx*t-x)**2+(ay+dy*t-y)**2<r*r;
+}
 export class Navigation {
-  constructor(tissue,start) {
-    this.obstacles=new Spatial(60);this.obstacles.build(tissue);
-    const step=WORLD.grid;
-    this.cols=WORLD.width/step;this.rows=WORLD.height/step;
-    this.points=Array.from({length:this.cols*this.rows},(_,i)=>({x:(i%this.cols+.5)*step,y:(Math.floor(i/this.cols)+.5)*step}));
-    const free=this.points.map(p=>this.clear(p.x,p.y,WORLD.clearance));
-    this.links=this.points.map((p,i)=>{
-      if(!free[i]) return [];
-      const links=[],col=i%this.cols,row=Math.floor(i/this.cols);
+  constructor(maze,start) {
+    this.maze=maze;
+    const step=maze.tileSize,r=WORLD.clearance;
+    this.cols=maze.cols;this.rows=maze.rows;
+    this.points=Array.from(maze.tiles,(_,i)=>({x:(i%this.cols+.5)*step,y:(Math.floor(i/this.cols)+.5)*step}));
+    const adjacent=(i,diagonal)=>{
+      const ns=[],x=i%this.cols,y=Math.floor(i/this.cols);
       for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) {
-        const n=i+dy*this.cols+dx;
-        if((dx||dy)&&col+dx>=0&&col+dx<this.cols&&row+dy>=0&&row+dy<this.rows&&free[n]&&
-            this.visible(p,this.points[n],WORLD.clearance)) links.push(n);
+        if((!dx&&!dy)||(!diagonal&&dx&&dy)||x+dx<0||x+dx>=this.cols||y+dy<0||y+dy>=this.rows) continue;
+        ns.push(i+dy*this.cols+dx);
       }
-      return links;
+      return ns;
+    };
+    this.floorLinks=this.points.map((_,i)=>maze.tiles[i]===TILE.wall?[]:
+      adjacent(i,false).filter(n=>maze.tiles[n]!==TILE.wall));
+    this.floorCount=maze.tiles.reduce((n,code)=>n+(code!==TILE.wall),0);
+    this.infectionPatch=this.floorLinks.map((links,i)=>{
+      if(!links.length) return [];
+      return [...new Set([i,...links,...links.flatMap(n=>this.floorLinks[n])])];
     });
+    const free=this.points.map(p=>this.clear(p.x,p.y,r));
+    this.links=this.points.map((p,i)=>free[i]?adjacent(i,true).filter(n=>
+      free[n]&&this.visible(p,this.points[n],r)):[]);
     this.reachable=new Uint8Array(this.points.length).fill(1);
-    const first=this.node(start,true);
-    this.reachable=this.field(first).map(d=>d>=0?1:0);
+    this.reachable=this.field(this.node(start,true)).map(d=>d>=0?1:0);
     this.links=this.links.map((ns,i)=>this.reachable[i]?ns:[]);
     this.cache=new Map();
   }
+  tileAt(x,y) {
+    const {tileSize:s}=this.maze,col=Math.floor(x/s),row=Math.floor(y/s);
+    return col<0||row<0||col>=this.cols||row>=this.rows?-1:row*this.cols+col;
+  }
   clear(x,y,r) {
-    if(x<r||y<r||x>WORLD.width-r||y>WORLD.height-r) return false;
-    for(const o of this.obstacles.near(x,y,42)) if((x-o.x)**2+(y-o.y)**2<(o.r+r)**2) return false;
+    const {tileSize:s,tiles}=this.maze;
+    if(x<r||y<r||x>this.cols*s-r||y>this.rows*s-r) return false;
+    for(let ty=Math.floor((y-r)/s);ty<=Math.min(this.rows-1,Math.floor((y+r)/s));ty++) {
+      for(let tx=Math.floor((x-r)/s);tx<=Math.min(this.cols-1,Math.floor((x+r)/s));tx++) {
+        if(tiles[ty*this.cols+tx]!==TILE.wall) continue;
+        if(!r) return false;
+        const dx=x-clamp(x,tx*s,(tx+1)*s),dy=y-clamp(y,ty*s,(ty+1)*s);
+        if(dx*dx+dy*dy<r*r) return false;
+      }
+    }
     return true;
   }
   visible(a,b,r=0) {
-    const count=Math.ceil(distance(a,b)/5);
-    for(let i=1;i<=count;i++) if(!this.clear(a.x+(b.x-a.x)*i/count,a.y+(b.y-a.y)*i/count,r)) return false;
+    if(!this.clear(a.x,a.y,r)||!this.clear(b.x,b.y,r)) return false;
+    const {tileSize:s,tiles}=this.maze, dx=b.x-a.x,dy=b.y-a.y;
+    const pad=Math.max(0,r-1e-6);
+    for(let ty=Math.floor((Math.min(a.y,b.y)-r)/s);ty<=Math.min(this.rows-1,Math.floor((Math.max(a.y,b.y)+r)/s));ty++) {
+      for(let tx=Math.floor((Math.min(a.x,b.x)-r)/s);tx<=Math.min(this.cols-1,Math.floor((Math.max(a.x,b.x)+r)/s));tx++) {
+        if(tiles[ty*this.cols+tx]!==TILE.wall) continue;
+        const l=tx*s,t=ty*s,right=l+s,bottom=t+s;
+        if(segmentBox(a.x,a.y,dx,dy,l-pad,t,right+pad,bottom)||
+           segmentBox(a.x,a.y,dx,dy,l,t-pad,right,bottom+pad)) return false;
+        if(pad&&(segmentCircle(a.x,a.y,dx,dy,l,t,pad)||segmentCircle(a.x,a.y,dx,dy,right,t,pad)||
+          segmentCircle(a.x,a.y,dx,dy,l,bottom,pad)||segmentCircle(a.x,a.y,dx,dy,right,bottom,pad))) return false;
+      }
+    }
     return true;
   }
   node(p,loose=false) {
@@ -114,8 +159,8 @@ export class Navigation {
     const x=actor.x+dx*speed*dt,y=actor.y+dy*speed*dt,r=actor.navR??actor.r;
     actor.moving=false;
     if(!dx&&!dy) return;
-    if(this.clear(x,y,r)) {actor.x=x;actor.y=y;actor.moving=true;return;}
-    if(dx&&this.clear(x,actor.y,r)) {actor.x=x;actor.moving=true;}
-    if(dy&&this.clear(actor.x,y,r)) {actor.y=y;actor.moving=true;}
+    if(this.visible(actor,{x,y},r)) {actor.x=x;actor.y=y;actor.moving=true;return;}
+    if(dx&&this.visible(actor,{x,y:actor.y},r)) {actor.x=x;actor.moving=true;}
+    if(dy&&this.visible(actor,{x:actor.x,y},r)) {actor.y=y;actor.moving=true;}
   }
 }

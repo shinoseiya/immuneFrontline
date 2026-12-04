@@ -1,5 +1,5 @@
 import { CELLS,RULES,WORLD } from './config.js';
-import { STAGES,TISSUE } from './stages.js';
+import { STAGES } from './stages.js';
 import { distance,Navigation,Spatial,unit,clamp } from './geometry.js';
 import { cellSpeed,loseCell,makeCell,startExhaustion,supplyActive } from './cells.js';
 import { spawnGerm,tickPathogens } from './pathogens.js';
@@ -21,8 +21,7 @@ export class Game {
     this.seed=seed;this.random=seeded(seed);this.sound=sound;
     this.rules={...RULES,...rules};
     this.defs=Object.fromEntries(Object.entries(CELLS).map(([type,d])=>[type,{...d,...defs[type]}]));
-    this.nav=navigation??=new Navigation(TISSUE.map(([x,y,r])=>({x,y,r})),this.stage.start);
-    this.tissue=TISSUE.map(([x,y,r],id)=>({x,y,r,id}));
+    this.nav=navigation??=new Navigation(this.stage.maze,this.stage.start);
     this.metrics=new BattleMetrics();this.front=makeFront(this.nav);
     this.supply=makeStreams(this.stage);
     this.germSpace=new Spatial();this.allySpace=new Spatial();this.corpseSpace=new Spatial();
@@ -34,8 +33,9 @@ export class Game {
     this.player=this.red=makeCell(this,'red',this.stage.start.x,this.stage.start.y);
     this.rescueDistance=this.nav.field(this.nav.node(this.stage.rescue,true));
     for(let i=0;i<this.rules.initial;i++) {
-      const x=102+this.random()*152, y=i<3?119+this.random()*62:43+this.random()*38;
-      spawnGerm(this,i%5===4?'capsule':'normal',x,y);
+      const {x,y}=this.stage.maze.spawn[i%this.stage.maze.spawn.length];
+      const germ=spawnGerm(this,i%5===4?'capsule':'normal',x,y);
+      if(germ&&(i===3||i===7)) germ.behavior='pursue';
     }
     this.initialCount=this.germs.length;this.indexSpace();updateFront(this);this.metrics.tick(this);
   }
@@ -90,7 +90,7 @@ export class Game {
     if(this.result||dt<=0) return;
     this.time+=dt;
     while(this.nextIncursion<=this.rules.entryUntil&&this.time+1e-8>=this.nextIncursion) {
-      if(spawnGerm(this,'normal',150+this.random()*62,49+this.random()*18)) this.metrics.totals.incursions++;
+      if(spawnGerm(this,'normal',this.stage.source.x+(this.random()-.5)*48,this.stage.source.y+9)) this.metrics.totals.incursions++;
       this.nextIncursion+=this.rules.entryInterval;
     }
     tickSupply(this);
