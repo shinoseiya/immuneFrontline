@@ -5,8 +5,8 @@ import { clamp } from './geometry.js';
 
 const terrainInk={
   [TILE.path]:'#ffe0cd',[TILE.plaza]:'#ffebd5',[TILE.room]:'#ffe8dd',
-  [TILE.wound]:'#f3b4b2',[TILE.spawn]:'#ffebd5',
-  [TILE.rescue]:'#d9efda',[TILE.vessel]:'#ec9fae'
+  [TILE.wound]:'#ffebd5',[TILE.spawn]:'#ffebd5',
+  [TILE.rescue]:'#d9efda',[TILE.vessel]:'#ec9fae',[TILE.slow]:'#90dce4'
 };
 function terrainCanvas(maze) {
   const image=document.createElement('canvas'),s=maze.tileSize;
@@ -14,7 +14,14 @@ function terrainCanvas(maze) {
   const c=image.getContext('2d'),{tiles,cols}=maze;
   for(let i=0;i<tiles.length;i++) {
     const x=i%cols*s,y=Math.floor(i/cols)*s,code=tiles[i];
-    if(code!==TILE.wall) {c.fillStyle=terrainInk[code];c.fillRect(x,y,s,s);continue;}
+    if(code!==TILE.wall) {
+      c.fillStyle=terrainInk[code];c.fillRect(x,y,s,s);
+      if(code===TILE.slow) {
+        c.strokeStyle='#2d869ca0';c.lineWidth=1.5;
+        c.beginPath();c.moveTo(x+3,y+s-3);c.lineTo(x+s-3,y+3);c.stroke();
+      }
+      continue;
+    }
     c.fillStyle=(i%7===0?'#d083a4':'#d68aa9');c.fillRect(x,y,s,s);
     if(i%3===0) {
       circle(c,x+5.5,y+5.5,4.7,'#e396b090','#b9658c60',.65);
@@ -30,6 +37,12 @@ function terrainCanvas(maze) {
     if(x>0&&tiles[i-1]!==TILE.wall) c.fillRect(x,y,1.8,s);
     if(x<image.width-s&&tiles[i+1]!==TILE.wall) c.fillRect(x+s-1.8,y,1.8,s);
   }
+  c.beginPath();
+  maze.cut.forEach(([x,y],i)=>i===0?c.moveTo(x,y):c.lineTo(x,y));
+  c.closePath();c.fillStyle='#ad4766';c.fill();
+  c.strokeStyle='#ef9a9c';c.lineWidth=4;c.lineJoin='round';c.stroke();
+  c.beginPath();c.moveTo(132,34);c.lineTo(167,34);c.lineTo(151,75);c.lineTo(151,47);c.closePath();
+  c.fillStyle='#773957';c.fill();
   return image;
 }
 function anatomy(c,game,top) {
@@ -37,7 +50,7 @@ function anatomy(c,game,top) {
   c.font='bold 12px sans-serif';c.textAlign='center';
   if(top<source.y+32) {
     c.fillStyle='#7d3a59';
-    c.fillText('傷口',source.x,source.y+5);
+    c.fillText('傷口',source.x+39,source.y-4);
   }
   if(stop>rescue.y-56) {
     circle(c,rescue.x,rescue.y,game.stage.rescueRadius,'#a9ead758','#67af9b',1.6);

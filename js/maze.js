@@ -1,63 +1,33 @@
-export const TILE=Object.freeze({wall:0,path:1,plaza:2,wound:3,vessel:4,rescue:5,spawn:6,room:7});
+export const TILE=Object.freeze({wall:0,path:1,plaza:2,wound:3,vessel:4,rescue:5,spawn:6,room:7,slow:8});
 const cols=30,rows=225,tileSize=12;
+const width=3;
+const junction=(lane,row)=>[2+lane*5,22+row*5];
 
-// Three anchor routes are joined by cross-passages, side loops, and dead-end alcoves.
-// Coordinates and widths are tile counts.
-const passages=[
-  [5,[[15,17],[15,56],[17,56],[17,71],[13,71],[13,113],[15,113],[15,153],[18,153],[18,187],[15,187],[15,214]]],
-  [3,[[5,17],[5,39],[8,39],[8,64],[4,64],[4,90],[7,90],[7,116],[5,116],[5,140],[9,140],[9,161],[4,161],[4,190],[8,190],[8,214]]],
-  [5,[[24,17],[24,28],[21,28],[21,47],[26,47],[26,73],[22,73],[22,103],[25,103],[25,125],[22,125],[22,143],[25,143],[25,170],[22,170],[22,195],[25,195],[25,214]]],
-  [5,[[17,77],[17,93],[13,93]]],
-  [3,[[5,27],[15,27]]],
-  [5,[[8,45],[21,45]]],
-  [7,[[4,69],[24,69]]],
-  [3,[[7,87],[17,87]]],
-  [5,[[13,103],[25,103]]],
-  [3,[[5,129],[15,129]]],
-  [7,[[9,142],[22,142]]],
-  [3,[[15,151],[25,151]]],
-  [5,[[4,179],[22,179]]],
-  [3,[[8,198],[15,198]]],
-  [5,[[15,202],[25,202]]],
-  [3,[[9,57],[11,57],[11,60]]],
-  [3,[[25,57],[21,57],[21,54]]],
-  [3,[[7,98],[10,98],[10,101]]],
-  [3,[[22,114],[19,114],[19,121]]],
-  [3,[[5,147],[5,154],[8,154]]],
-  [3,[[25,158],[19,158],[19,164]]],
-  [3,[[4,174],[8,174],[8,172]]],
-  [3,[[25,206],[28,206],[28,200]]],
-  // Surface side circuits and the stepped passages below the first arena.
-  [3,[[3,52],[8,52]]],
-  [3,[[3,55],[3,61],[8,61]]],
-  [3,[[21,34],[26,34],[26,40],[21,40]]],
-  [3,[[4,80],[10,80],[10,87]]],
-  [3,[[10,101],[10,110],[7,110]]],
-  // Deep loops provide alternate arena entrances and access to side pockets.
-  [3,[[4,165],[10,165],[10,174]]],
-  [3,[[10,168],[13,168],[13,164]]],
-  [3,[[22,176],[27,176],[27,186],[22,186]]],
-  [3,[[4,196],[4,202],[8,202]]]
+// Each row describes east links, then south links, between six junction columns.
+const links=[
+  ['11011','101101'],['10110','110111'],['01101','111010'],['11010','011111'],
+  ['10101','101101'],['01111','110011'],['10110','011110'],['11011','110101'],
+  ['01101','111010'],['10111','101101'],['11001','011111'],['01110','110011'],
+  ['10111','101110'],['11010','110101'],['01101','111011'],['11011','011110'],
+  ['10101','110101'],['01111','101011'],['11010','111110'],['10111','010111'],
+  ['01101','111010'],['11011','101101'],['10110','011111'],['01101','110011'],
+  ['10111','111010'],['11010','101101'],['01101','111011'],['11011','011110'],
+  ['10110','110101'],['01101','101111'],['10111','111010'],['11010','011111'],
+  ['01101','110101'],['11011','101011'],['10101','111110'],['01111','010111'],
+  ['11010','110111'],['10111','000000']
 ];
-const areas=[
-  [2,2,26,19,TILE.plaza],
-  [6,62,17,17,TILE.plaza],
-  [11,95,17,15,TILE.plaza],
-  [5,135,20,15,TILE.plaza],
-  [5,172,18,15,TILE.plaza],
-  [3,208,24,12,TILE.rescue],
-  [3,220,24,3,TILE.vessel],
-  [17,79,11,12,TILE.room],
-  [4,118,11,11,TILE.room],
-  [3,188,11,10,TILE.room],
-  [1,49,5,8,TILE.room],
-  [25,33,4,7,TILE.room],
-  [26,178,3,7,TILE.room],
-  [11,2,8,5,TILE.wound]
+
+// Blue sections occupy the full width of their link.
+const slowLinks=[
+  [2,0,'S'],[0,3,'E'],[3,4,'S'],
+  [1,6,'S'],[4,8,'S'],[0,9,'E'],[3,10,'S'],[5,11,'S'],
+  [2,12,'S'],[0,13,'S'],[4,14,'S'],[1,15,'S'],[3,16,'S'],[5,17,'S'],
+  [2,18,'S'],[4,19,'S'],[0,20,'S'],[3,21,'S'],[1,22,'S'],[5,23,'S'],
+  [2,24,'S'],[0,25,'S'],[4,26,'S'],[3,27,'S'],[1,28,'S'],[5,29,'S'],
+  [2,30,'S'],[0,32,'S'],[4,33,'S'],[3,34,'S'],[1,36,'S']
 ];
-// Solid islands divide each arena between two approaches while leaving the open perimeter.
-const dividers=[[8,66,4,7],[15,73,4,3],[18,99,3,7],[10,177,4,4]];
-const spawnTiles=[[8,8],[11,13],[14,8],[24,9],[21,8],[22,15],[13,17],[18,17]];
+
+const spawnTiles=[[6,7],[9,10],[13,5],[12,14],[18,7],[23,9],[21,11],[16,10]];
 export const center=([x,y])=>({x:(x+.5)*tileSize,y:(y+.5)*tileSize});
 
 function build() {
@@ -67,31 +37,48 @@ function build() {
       for(let col=Math.max(1,x);col<Math.min(cols-1,x+w);col++) tiles[row*cols+col]=code;
     }
   };
-  for(const [width,points] of passages) {
-    const pad=(width-1)/2;
-    for(let i=1;i<points.length;i++) {
-      const [a,b]=points[i-1],[c,d]=points[i];
-      if(a!==c&&b!==d) throw Error('Diagonal maze passage');
-      fill(Math.min(a,c)-pad,Math.min(b,d)-pad,Math.abs(c-a)+width,Math.abs(d-b)+width,TILE.path);
+  const corridor=([x,y],[u,v],code=TILE.path)=>fill(
+    Math.min(x,u)-1,Math.min(y,v)-1,Math.abs(u-x)+width,Math.abs(v-y)+width,code);
+  for(const [i,[east,south]] of links.entries()) {
+    for(let lane=0;lane<6;lane++) {
+      if(east[lane]==='1') corridor(junction(lane,i),junction(lane+1,i));
+      if(south[lane]==='1') corridor(junction(lane,i),junction(lane,i+1));
     }
   }
-  for(const area of areas) fill(...area);
-  for(const divider of dividers) fill(...divider,TILE.wall);
+  for(const lane of [1,2,4]) {
+    const [x,y]=junction(lane,0);
+    corridor([x,17],[x,y]);
+  }
+  for(const lane of [1,3,4]) {
+    const [x,y]=junction(lane,links.length-1);
+    corridor([x,y],[x,213]);
+  }
+  fill(2,2,26,17,TILE.plaza);
+  fill(3,210,24,10,TILE.rescue);
+  fill(3,220,24,3,TILE.vessel);
+  fill(10,2,7,5,TILE.wound);
+  // A short side pocket branches away from the regular lattice.
+  fill(24,208,3,2,TILE.room);
+  for(const [lane,row,direction] of slowLinks) {
+    const [x,y]=junction(lane,row);
+    const east=direction==='E';
+    if(links[row][east?0:1][lane]!=='1') throw Error('Slow section needs a passage');
+    if(east) fill(x+1,y-1,4,width,TILE.slow);
+    else fill(x-1,y+1,width,4,TILE.slow);
+  }
   for(const [x,y] of spawnTiles) tiles[y*cols+x]=TILE.spawn;
   return tiles;
 }
+
 export const MAZE={
-  id:'wound-maze-branches',cols,rows,tileSize,tiles:build(),
+  id:'wound-narrow-chase',cols,rows,tileSize,tiles:build(),
+  start:center([12,18]),source:center([13,4]),rescue:center([17,215]),
   spawn:spawnTiles.map(center),
+  cut:[[119,28],[186,28],[173,46],[181,59],[159,57],[151,89],[143,60],[132,62],[135,48],[108,43]],
   sections:[
-    {tile:2,name:'傷口の広場'},{tile:35,name:'表皮の分岐'},{tile:65,name:'表皮の戦闘広場'},
-    {tile:98,name:'真皮上層の広場'},{tile:141,name:'真皮の分岐'},
-    {tile:177,name:'真皮深部の広場'},{tile:213,name:'救援地点・血管'}
+    {tile:2,name:'傷口の広場'},{tile:30,name:'表皮の分岐'},{tile:62,name:'表皮の環状路'},
+    {tile:95,name:'真皮上層'},{tile:132,name:'真皮の分岐'},
+    {tile:174,name:'真皮深部'},{tile:213,name:'救援地点・血管'}
   ],
-  refuges:[[5,27],[8,45],[24,47],[5,129],[25,158],[8,190]].map(center),
-  routes:[
-    {name:'中央の近道',tiles:passages[0][1]},
-    {name:'左の迂回路',tiles:passages[1][1]},
-    {name:'右の分岐路',tiles:passages[2][1]}
-  ]
+  colonies:[[5,5],[0,8],[4,14],[1,21],[5,26],[2,31],[0,34]].map(([x,y])=>center(junction(x,y)))
 };

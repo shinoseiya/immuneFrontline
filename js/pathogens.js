@@ -1,5 +1,6 @@
 import { GERMS,WORLD } from './config.js';
 import { distance,unit } from './geometry.js';
+import { TILE } from './maze.js';
 const interval=game=>Math.max(.5,game.rules.division+(game.random()*2-1)*game.rules.divisionJitter);
 export function spawnGerm(game,type,x,y,placed=false) {
   if(!GERMS[type]||game.germs.length>=game.rules.bacteriaLimit) return null;
@@ -27,14 +28,13 @@ function destination(game,germ) {
     const red=game.red;
     if(distance(germ,red)<rules.chaseRange&&game.nav.visible(germ,red,germ.navR)) {
       germ.sighting={x:red.x,y:red.y};germ.alertUntil=game.time+rules.chaseMemory;
-      if(!(germ.burstReady>game.time)) {
-        germ.burstEnd=game.time+rules.chaseBurst;
-        germ.burstReady=germ.burstEnd+rules.chaseRest;
-      }
-      germ.sprinting=germ.burstEnd>game.time;
+      germ.sprinting=true;
       return red;
     }
-    if(germ.burstEnd>game.time) germ.burstEnd=game.time;
+    if(germ.alertUntil>game.time&&distance(germ,red)<rules.chaseFollowRange) {
+      germ.sprinting=true;
+      return game.nav.toward(germ,red,germ.navR);
+    }
     if(germ.alertUntil>game.time&&distance(germ,germ.sighting)>8) {
       return game.nav.toward(germ,germ.sighting,germ.navR);
     }
@@ -58,8 +58,8 @@ export function tickPathogens(game,dt) {
     if(germ.dead||germ.caught) continue;
     if(game.time>=germ.planAt) {
       germ.goal=destination(game,germ);
-      const turning=germ.behavior==='pursue'&&game.phase!=='fight'?.18:rules.chaseTurn;
-      germ.planAt=game.time+turning+(germ.id%9)*.022;
+      const turning=germ.behavior==='pursue'&&game.phase!=='fight'?.12:rules.chaseTurn;
+      germ.planAt=game.time+turning+(germ.id%9)*.015;
     }
     const targetDistance=germ.goal?distance(germ,germ.goal):0;
     const stopDistance=germ.sprinting?8:0;
@@ -68,7 +68,9 @@ export function tickPathogens(game,dt) {
       const speed=germ.sprinting?rules.chaseSpeed:germ.alertUntil>game.time&&game.phase!=='fight'?rules.chaseSearchSpeed:
         germ.behavior==='seed'||germ.behavior==='spread'?rules.spreadSpeed:rules.bacteriaSpeed;
       const previous={x:germ.x,y:germ.y};
-      nav.move(germ,dir.x,dir.y,Math.min(speed,(targetDistance-stopDistance)/dt),dt);
+      const tile=game.stage.maze.tiles[nav.tileAt(germ.x,germ.y)];
+      const pace=tile===TILE.slow?speed*rules.slowGermSpeed:speed;
+      nav.move(germ,dir.x,dir.y,Math.min(pace,(targetDistance-stopDistance)/dt),dt);
       game.metrics.totals.distanceBacteria+=distance(previous,germ);
       game.metrics.totals.secondsBacteria+=dt;
     }

@@ -205,7 +205,7 @@ function updateHUD() {
   str('goal-title',fighting?(game.remaining<=12?'残存細菌を捜索':'仲間を率いて細菌を駆逐'):
     game.phase==='handoff'?'好中球と交代して反撃':'赤血球で下の救援地点へ');
   str('goal-detail',fighting?'反撃 '+formatTime(game.time-game.fightAt)+(game.remaining<=12?' · ミニマップの点を追う':' · 仲間に近づくと自動で誘導'):
-    game.phase==='handoff'?'好中球に近づき、交代を押す':'接触を避けて下へ進む · 上方向へも移動可能');
+    game.phase==='handoff'?'好中球に近づき、交代を押す':'青い通路は細菌だけ減速 · 分岐を選んで下へ');
   updateSupplyHUD();
   notice('arrival',game.messageUntil>game.time?game.message:'');
   $('sensor-warning').hidden=settings.mode!=='tilt'||Boolean(tilt.fresh());

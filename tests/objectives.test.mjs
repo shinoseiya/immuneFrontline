@@ -23,7 +23,7 @@ test('fixed five-screen map has reachable loops and blood entrance; world update
   assert.ok(path[nav.node(g.stage.start,true)]>190);
   const total=nav.reachable.reduce((a,b)=>a+b,0);
   const edges=nav.links.reduce((a,b)=>a+b.length,0)/2;
-  assert.ok(edges>total&&total>3000);
+  assert.ok(edges>total&&total>1900);
   assert.ok(g.germs.length>g.initialCount);
   assert.ok(g.germs.some(x=>x.y<g.camera));
   assert.ok(g.germs.every(x=>path[nav.node(x,true)]>=0));
