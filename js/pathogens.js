@@ -21,20 +21,30 @@ export function killGerm(game,germ,byPlayer) {
   game.metrics.totals[byPlayer?'playerCleared':'aiCleared']++;
   game.fx('pop',germ);
 }
-function destination(game,germ) {
-  const rules=game.rules;
-  germ.sprinting=false;
-  if(game.phase!=='fight'&&germ.behavior==='pursue') {
-    const red=game.red;
-    if(distance(germ,red)<rules.chaseRange&&game.nav.visible(germ,red,germ.navR)) {
-      germ.sighting={x:red.x,y:red.y};germ.alertUntil=game.time+rules.chaseMemory;
-      germ.sprinting=true;
-      return germ.sighting;
-    }
-    if(germ.alertUntil>game.time&&distance(germ,germ.sighting)>8) {
-      return game.nav.toward(germ,germ.sighting,germ.navR);
-    }
+function chaseState(game,germ) {
+  if(game.phase==='fight'||game.red.dead) return null;
+  if(germ.type==='tracker') return 'route';
+  if(germ.behavior!=='pursue') return null;
+  const {nav,rules,red}=game;
+  if(distance(germ,red)<rules.chaseRange&&nav.visible(germ,red,germ.navR)) {
+    germ.sighting={x:red.x,y:red.y};
+    germ.trailPoint=null;
+    germ.alertUntil=0;
+    return 'direct';
   }
+  if(germ.sighting) {
+    // Red cells can hug walls slightly more closely than bacteria.
+    germ.trailPoint??=nav.clear(germ.sighting.x,germ.sighting.y,germ.navR)
+      ?germ.sighting:nav.open(germ.sighting);
+    if(distance(germ,germ.trailPoint)>1.5) return 'trail';
+    germ.sighting=null;
+    germ.trailPoint=null;
+    germ.alertUntil=game.time+rules.chaseMemory;
+  }
+  return germ.alertUntil>game.time?'search':null;
+}
+
+function destination(game,germ) {
   if(germ.behavior==='seed'&&germ.colony) {
     if(distance(germ,germ.colony)>42) return game.nav.toward(germ,germ.colony,germ.navR);
     germ.home=germ.colony;germ.colony=null;
@@ -52,20 +62,22 @@ export function tickPathogens(game,dt) {
   for(let i=0;i<count;i++) {
     const germ=game.germs[i];
     if(germ.dead||germ.caught) continue;
-    if(game.time>=germ.planAt) {
-      germ.goal=destination(game,germ);
-      const turning=germ.behavior==='pursue'&&game.phase!=='fight'?.12:rules.chaseTurn;
-      germ.planAt=game.time+turning+(germ.id%9)*.015;
+    const chase=chaseState(game,germ),changed=chase!==germ.chaseState;
+    germ.chaseState=chase;
+    germ.sprinting=chase==='direct'||chase==='trail';
+    const routed=chase==='trail'||chase==='route';
+    if(chase!=='direct'&&(changed||game.time>=germ.planAt||
+        routed&&germ.goal&&distance(germ,germ.goal)<=1.5)) {
+      const destinationPoint=chase==='trail'?germ.trailPoint:chase==='route'?game.red:null;
+      germ.goal=destinationPoint?nav.toward(germ,destinationPoint,germ.navR):destination(game,germ);
+      germ.planAt=game.time+(routed ? .12 : rules.chaseTurn)+(germ.id%9)*.015;
     }
-    if(germ.sprinting&&!nav.visible(germ,game.red,germ.navR)) {
-      germ.sprinting=false;germ.planAt=game.time;
-    }
-    const target=germ.sprinting?game.red:germ.goal;
+    const target=chase==='direct'?game.red:germ.goal;
     const targetDistance=target?distance(germ,target):0;
-    const stopDistance=germ.sprinting?8:0;
+    const stopDistance=chase==='direct'?8:0;
     if(targetDistance>stopDistance+1.5) {
       const dir=unit(target.x-germ.x,target.y-germ.y);
-      const speed=germ.sprinting?rules.chaseSpeed:germ.alertUntil>game.time&&game.phase!=='fight'?rules.chaseSearchSpeed:
+      const speed=germ.sprinting?rules.chaseSpeed:chase==='route'?rules.trackerSpeed:chase==='search'?rules.chaseSearchSpeed:
         germ.behavior==='seed'||germ.behavior==='spread'?rules.spreadSpeed:rules.bacteriaSpeed;
       const previous={x:germ.x,y:germ.y};
       const tile=game.stage.maze.tiles[nav.tileAt(germ.x,germ.y)];
@@ -87,7 +99,7 @@ export function tickPathogens(game,dt) {
       const heading=angle+i*Math.PI/4;
       const point={x:germ.x+Math.cos(heading)*18,y:germ.y+Math.sin(heading)*18};
       if(!nav.visible(germ,point,germ.navR)||nav.node(point)<0) continue;
-      const child=spawnGerm(game,germ.type,point.x,point.y,true);
+      const child=spawnGerm(game,germ.type==='tracker'?'normal':germ.type,point.x,point.y,true);
       if(child) {
         game.metrics.totals.bacteriaBorn++;
         game.fx('split',germ,child);

@@ -121,6 +121,49 @@ test('a faster chaser catches up without slow terrain but loses ground on a blue
   assert.ok(ordinary.g.red.hp<slow.g.red.hp);
 });
 
+
+test('a chaser runs at full speed to the last visible position before searching',()=>{
+  const g=new Game(0,{rules:{initial:0,entryUntil:0}});
+  Object.assign(g.red,center([16,27]));
+  const p=center([13,27]);
+  const germ=spawnGerm(g,'normal',p.x,p.y,true);
+  germ.behavior='pursue';germ.split=Infinity;
+  g.tick(1/60);
+  assert.equal(germ.chaseState,'direct');
+  const lastSeen={...germ.sighting};
+  Object.assign(g.red,center([22,30]));
+  assert.ok(!g.nav.visible(germ,g.red,germ.navR));
+  const previous={x:germ.x,y:germ.y};
+  g.tick(1/60);
+  assert.equal(germ.chaseState,'trail');
+  assert.deepEqual(germ.sighting,lastSeen);
+  assert.ok(Math.abs(distance(germ,previous)*60-g.rules.chaseSpeed)<1e-6);
+  for(let i=0;i<40&&germ.chaseState==='trail';i++) g.tick(1/60);
+  assert.equal(germ.chaseState,'search');
+  assert.ok(distance(germ,lastSeen)<4);
+});
+
+test('the slower tracker reaches the red cell by going around a wall',()=>{
+  const g=new Game(0,{rules:{initial:0,entryUntil:0}});
+  Object.assign(g.red,center([22,30]));
+  const p=center([17,30]);
+  const germ=spawnGerm(g,'tracker',p.x,p.y,true);
+  germ.split=Infinity;
+  assert.ok(!g.nav.visible(germ,g.red,germ.navR));
+  assert.ok(g.rules.trackerSpeed<g.defs.red.speed&&g.rules.trackerSpeed<g.rules.chaseSpeed);
+  let turned=false;
+  for(let i=0;i<150&&distance(germ,g.red)>16;i++) {
+    const previous={x:germ.x,y:germ.y};
+    g.tick(1/60);
+    assert.ok(g.nav.visible(previous,germ,germ.navR));
+    assert.ok(distance(previous,germ)<=g.rules.trackerSpeed/60+1e-6);
+    turned||=germ.y<center([17,29]).y;
+  }
+  assert.ok(turned&&distance(germ,g.red)<=16);
+  assert.equal(germ.chaseState,'route');
+  assert.equal(new Game().germs.filter(germ=>germ.type==='tracker').length,1);
+});
+
 test('the first blue strip buys time to choose a turn',()=>{
   function escape(slowGermSpeed) {
     const g=new Game(0,{seed:12237,rules:{slowGermSpeed}});

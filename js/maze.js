@@ -71,7 +71,7 @@ function build() {
 }
 
 export const MAZE={
-  id:'wound-dodge',cols,rows,tileSize,tiles:build(),
+  id:'wound-route-chase',cols,rows,tileSize,tiles:build(),
   start:center([12,18]),source:center([13,4]),rescue:center([17,215]),
   spawn:spawnTiles.map(center),
   cut:[[119,28],[186,28],[173,46],[181,59],[159,57],[151,89],[143,60],[132,62],[135,48],[108,43]],

@@ -209,7 +209,7 @@ function updateHUD() {
   str('goal-title',fighting?(game.remaining<=12?'残存細菌を捜索':'仲間を率いて細菌を駆逐'):
     game.phase==='handoff'?'好中球と交代して反撃':'赤血球で下の救援地点へ');
   str('goal-detail',fighting?'反撃 '+formatTime(game.time-game.fightAt)+(game.remaining<=12?' · ミニマップの点を追う':' · 仲間に近づくと自動で誘導'):
-    game.phase==='handoff'?'好中球に近づき、交代を押す':'青い通路で距離を稼ぎ、角を曲がって追跡を切る');
+    game.phase==='handoff'?'好中球に近づき、交代を押す':'角を曲がった先まで走る · 橙色の道追いには青い通路');
   updateSupplyHUD();
   notice('arrival',game.messageUntil>game.time?game.message:'');
   $('sensor-warning').hidden=settings.mode!=='tilt'||Boolean(tilt.fresh());
@@ -277,7 +277,7 @@ const debugValues={seed:RULES.seed,rules:{},defs:{}};
 const debugLayers={signal:false,infection:true,paths:false};
 const ruleFields={
   initial:['初期細菌数',1,215,1],division:['分裂間隔',1,60,.5],divisionJitter:['分裂のばらつき',0,25,.5],
-  bacteriaSpeed:['通常移動',1,130,1],chaseSpeed:['追跡移動',1,130,1],pursueShare:['追跡割合',0,1,.01],
+  bacteriaSpeed:['通常移動',1,130,1],chaseSpeed:['追跡移動',1,130,1],trackerSpeed:['道追い移動',1,130,1],pursueShare:['追跡割合',0,1,.01],
   spreadSpeed:['拡散移動',1,130,1],localCap:['局所上限',1,30,1],bacteriaLimit:['総細菌上限',1,350,1],
   guideIn:['誘導範囲',10,180,1],guideOut:['解除距離',20,280,1],neutExhaustionTime:['消耗寿命',1,120,1]
 };

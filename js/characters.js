@@ -109,6 +109,7 @@ export function drawGerm(ctx,type,x,y,r,options={}) {
     ellipse(ctx,-r*.29,-r*.33,r*.20,r*.085,'#ffffffb0');
     circle(ctx,r*.51,-r*.22,r*.11,'#ffffff86');
   }
+  if(type==='tracker') line(ctx,[[-r*.74,-r*.45],[-r*.46,-r*.76],[-r*.18,-r*.49]],g.ink,r*.15);
   face(ctx,r*.77,g.ink,type==='infected'?'tired':'');
   if (options.shield||options.neutral) antibody(ctx,r*.87,-r*.70,r*.14,'#9f632c');
   ctx.restore();

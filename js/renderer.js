@@ -113,10 +113,10 @@ export class Renderer {
       const p=m?clamp((game.time-m.started)/(m.done-m.started),0,1):0;
       drawGerm(c,g.type,g.x+(holder?holder.x-g.x:0)*p,g.y+(holder?holder.y-g.y:0)*p,g.r*(1-p*.86),
         {angle:g.angle*.35,time:clock,shield:g.shield});
-      if(game.phase==='escape'&&g.alertUntil>game.time) {
+      if(game.phase==='escape'&&g.chaseState) {
         c.font='bold 11px sans-serif';c.textAlign='center';
-        c.fillStyle=g.sprinting?'#923951':'#755698';
-        c.fillText(g.sprinting?'!':'?',g.x,g.y-g.r-4);
+        c.fillStyle=g.chaseState==='route'?'#854425':g.sprinting?'#923951':'#755698';
+        c.fillText(g.chaseState==='route'?'»':g.sprinting?'!':'?',g.x,g.y-g.r-4);
       }
     }
     if(game.phase==='fight'&&game.guidance) {

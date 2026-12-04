@@ -34,8 +34,9 @@ export class Game {
     this.rescueDistance=this.nav.field(this.nav.node(this.stage.rescue,true));
     for(let i=0;i<this.rules.initial;i++) {
       const {x,y}=this.stage.maze.spawn[i%this.stage.maze.spawn.length];
-      const germ=spawnGerm(this,i%5===4?'capsule':'normal',x,y);
-      if(germ&&(i===3||i===7)) germ.behavior='pursue';
+      const type=i===7?'tracker':i%5===4?'capsule':'normal';
+      const germ=spawnGerm(this,type,x,y);
+      if(germ&&i===3) germ.behavior='pursue';
     }
     this.initialCount=this.germs.length;this.indexSpace();updateFront(this);this.metrics.tick(this);
   }
