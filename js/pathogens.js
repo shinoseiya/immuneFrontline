@@ -29,11 +29,7 @@ function destination(game,germ) {
     if(distance(germ,red)<rules.chaseRange&&game.nav.visible(germ,red,germ.navR)) {
       germ.sighting={x:red.x,y:red.y};germ.alertUntil=game.time+rules.chaseMemory;
       germ.sprinting=true;
-      return red;
-    }
-    if(germ.alertUntil>game.time&&distance(germ,red)<rules.chaseFollowRange) {
-      germ.sprinting=true;
-      return game.nav.toward(germ,red,germ.navR);
+      return germ.sighting;
     }
     if(germ.alertUntil>game.time&&distance(germ,germ.sighting)>8) {
       return game.nav.toward(germ,germ.sighting,germ.navR);
@@ -61,10 +57,14 @@ export function tickPathogens(game,dt) {
       const turning=germ.behavior==='pursue'&&game.phase!=='fight'?.12:rules.chaseTurn;
       germ.planAt=game.time+turning+(germ.id%9)*.015;
     }
-    const targetDistance=germ.goal?distance(germ,germ.goal):0;
+    if(germ.sprinting&&!nav.visible(germ,game.red,germ.navR)) {
+      germ.sprinting=false;germ.planAt=game.time;
+    }
+    const target=germ.sprinting?game.red:germ.goal;
+    const targetDistance=target?distance(germ,target):0;
     const stopDistance=germ.sprinting?8:0;
     if(targetDistance>stopDistance+1.5) {
-      const dir=unit(germ.goal.x-germ.x,germ.goal.y-germ.y);
+      const dir=unit(target.x-germ.x,target.y-germ.y);
       const speed=germ.sprinting?rules.chaseSpeed:germ.alertUntil>game.time&&game.phase!=='fight'?rules.chaseSearchSpeed:
         germ.behavior==='seed'||germ.behavior==='spread'?rules.spreadSpeed:rules.bacteriaSpeed;
       const previous={x:germ.x,y:germ.y};

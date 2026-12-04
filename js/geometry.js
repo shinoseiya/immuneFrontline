@@ -155,6 +155,27 @@ export class Navigation {
     }
     return point;
   }
+  cornerAssist(actor,input) {
+    const direction=unit(input.x,input.y);
+    if(!input.tiltAxis||(!direction.x&&!direction.y)) return direction;
+    const forward=input.tiltAxis==='x'?{x:input.x,y:0}:{x:0,y:input.y};
+    const side={x:Math.abs(forward.y),y:Math.abs(forward.x)};
+    const radius=actor.navR??actor.r;
+    const ahead=(base,dir,length)=>({x:base.x+dir.x*length,y:base.y+dir.y*length});
+    const open=(base,dir,length)=>this.visible(base,ahead(base,dir,length),radius);
+    if(open(actor,forward,9)) {
+      if(open(actor,direction,9)) return direction;
+      return forward;
+    }
+    for(let offset=2;offset<=12;offset+=2) {
+      for(const sign of [1,-1]) {
+        const lateral={x:side.x*sign,y:side.y*sign};
+        const shifted=ahead(actor,lateral,offset);
+        if(open(actor,lateral,offset)&&open(shifted,forward,16)) return lateral;
+      }
+    }
+    return direction;
+  }
   move(actor,dx,dy,speed,dt) {
     const x=actor.x+dx*speed*dt,y=actor.y+dy*speed*dt,r=actor.navR??actor.r;
     actor.moving=false;

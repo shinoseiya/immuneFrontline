@@ -7,6 +7,7 @@ import {distance,unit} from '../js/geometry.js';
 import {makeCell} from '../js/cells.js';
 import {spawnGerm} from '../js/pathogens.js';
 import {updateFront} from '../js/front.js';
+import {TiltSensor} from '../js/sensor.js';
 
 function traverse(links,start,allow=()=>true) {
   const depth=new Int16Array(links.length).fill(-1),queue=[start];depth[start]=0;
@@ -108,13 +109,13 @@ test('a faster chaser catches up without slow terrain but loses ground on a blue
   const trial=slowGermSpeed=>{
     const g=new Game(0,{rules:{slowGermSpeed}});g.germs=[];g.nextIncursion=Infinity;
     Object.assign(g.red,center([12,22]));
-    const germ=spawnGerm(g,'normal',g.red.x,g.red.y-19,true);
+    const germ=spawnGerm(g,'normal',g.red.x,g.red.y-17,true);
     germ.behavior='pursue';germ.split=Infinity;
     for(let i=0;i<36;i++) g.tick(1/60,{x:0,y:1});
     return {g,germ,gap:distance(g.red,germ)};
   };
-  const ordinary=trial(1),slow=trial(.62);
-  assert.ok(ordinary.germ.sprinting&&ordinary.gap<19);
+  const ordinary=trial(1),slow=trial(.48);
+  assert.ok(ordinary.germ.sprinting&&ordinary.gap<17);
   assert.ok(slow.gap>ordinary.gap+12);
   assert.equal(slow.g.red.y,ordinary.g.red.y);
   assert.ok(ordinary.g.red.hp<slow.g.red.hp);
@@ -135,8 +136,56 @@ test('the first blue strip buys time to choose a turn',()=>{
     assert.ok(arrival!==null);
     return g.red.hp;
   }
-  assert.equal(escape(.62),100);
+  assert.equal(escape(.48),100);
   assert.ok(escape(1)<100);
+});
+
+
+test('a blue loop lets the red cell backtrack and shake a chaser',()=>{
+  function escape(route) {
+    const g=new Game(0,{rules:{initial:0,entryUntil:0}});
+    Object.assign(g.red,center([9,32]));
+    const position=center([12,32]);
+    const germ=spawnGerm(g,'normal',position.x,position.y,true);
+    germ.behavior='pursue';germ.split=Infinity;
+    for(const waypoint of route) {
+      const target=center(waypoint);
+      while(distance(g.red,target)>=2&&g.time<4) {
+        const p=g.red;
+        g.tick(1/60,unit(target.x-p.x,target.y-p.y));
+      }
+      assert.ok(distance(g.red,target)<2);
+    }
+    return {hp:g.red.hp,gap:distance(g.red,germ),time:g.time};
+  }
+  const direct=escape([[12,32],[12,37]]);
+  const detour=escape([[7,32],[7,37],[12,37]]);
+  assert.ok(detour.time>direct.time&&detour.gap>direct.gap+30);
+  assert.equal(detour.hp,100);
+  assert.ok(direct.hp<detour.hp);
+});
+
+test('turn assistance handles a slightly early tilt without increasing speed or moving at rest',()=>{
+  function turn(assisted) {
+    const g=new Game(0,{rules:{initial:0,entryUntil:0}});
+    const p=center([12,27]);p.y-=12;
+    Object.assign(g.red,p);
+    const sensor=new TiltSensor();
+    sensor.zero={values:[0,0],angle:0};
+    sensor.sample={values:[8,0],angle:0,at:performance.now()};
+    const vector=assisted?sensor.vector('normal'):{x:1,y:0};
+    for(let i=0;i<34;i++){
+      const from={x:g.red.x,y:g.red.y};
+      g.tick(1/60,vector);
+      assert.ok(distance(from,g.red)<=g.defs.red.speed/60+1e-6);
+    }
+    const after={x:g.red.x,y:g.red.y};
+    sensor.sample.at-=700;
+    g.tick(1/60,sensor.vector('normal'));
+    assert.equal(distance(after,g.red),0);
+    return after;
+  }
+  assert.ok(turn(true).x>turn(false).x+36);
 });
 
 test('guided allies travel around a ninety-degree corner with the leader',()=>{

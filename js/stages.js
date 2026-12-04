@@ -1,7 +1,7 @@
 import { MAZE,center } from './maze.js';
 export const STAGES=[{
   id:MAZE.id,name:'皮膚の傷',
-  hint:'青い通路で追跡する細菌を減速させ、救援地点へ逃げ切ろう。',
+  hint:'青い通路と横道を使い、追跡を振り切って救援地点へ。',
   maze:MAZE,start:MAZE.start,source:MAZE.source,rescue:MAZE.rescue,rescueRadius:49,
   entries:[[11,221],[15,221],[19,221]].map(center),
   reinforcements:[

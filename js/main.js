@@ -21,6 +21,7 @@ gameField.tabIndex=-1;
 let game=null, state='title', loading=false, speed=1, last=0, accumulator=0, winSince=0;
 let processing=0,fps=0,paintedMode='',portraitKey='',hudAt=0;
 sound.enabled=settings.sound;
+sound.musicEnabled=settings.music;
 const debugEnabled=new URLSearchParams(location.search).get('debug')==='1';
 const input=new Input({
   buttons:[...document.querySelectorAll('[data-dir]')],
@@ -65,15 +66,18 @@ function settingPanel(container,paused) {
     '<button class="mode" type="button" data-mode="tilt">傾斜センサー</button></div>'+
     '<div class="options"><label>傾斜感度 <select aria-label="傾斜感度"><option value="high">高感度</option>'+
     '<option value="normal">標準</option><option value="low">低感度</option></select></label>'+
-    '<label><input type="checkbox"> 効果音</label></div>';
+    '<label><input type="checkbox" data-audio="sound"> 効果音</label>'+
+    '<label><input type="checkbox" data-audio="music"> BGM</label></div>';
   container.querySelectorAll('button').forEach(b=>b.onclick=()=>chooseMode(b.dataset.mode,paused));
   container.querySelector('select').onchange=e=>{
     settings.sensitivity=e.target.value;tilt.reset();saveSettings(settings);refreshSettings();
   };
-  container.querySelector('input').onchange=e=>{
-    settings.sound=e.target.checked;sound.enabled=settings.sound;sound.unlock();
-    saveSettings(settings);refreshSettings();
-  };
+  container.querySelectorAll('[data-audio]').forEach(box=>box.onchange=()=>{
+    settings[box.dataset.audio]=box.checked;
+    sound.enabled=settings.sound;sound.musicEnabled=settings.music;
+    if(!settings.music) sound.stopMusic();
+    sound.unlock();saveSettings(settings);refreshSettings();
+  });
 }
 settingPanel($('title-settings'),false);
 settingPanel($('pause-settings'),true);
@@ -82,7 +86,7 @@ function refreshSettings() {
     panel.querySelectorAll('button').forEach(b=>{
       b.setAttribute('aria-pressed',String(b.dataset.mode===settings.mode));b.disabled=loading;
     });
-    panel.querySelector('input').checked=settings.sound;
+    panel.querySelectorAll('[data-audio]').forEach(box=>box.checked=settings[box.dataset.audio]);
     panel.querySelector('select').value=settings.sensitivity;
   }
   $('start').disabled=loading;$('recenter').disabled=settings.mode!=='tilt'||loading;
@@ -156,7 +160,7 @@ async function launch(index,status) {
   begin(index);
 }
 function home() {
-  state='title';resetInput();tilt.stop();game=null;
+  sound.stopMusic();state='title';resetInput();tilt.stop();game=null;
   for(const dialog of [pauseDialog,resultDialog]) if(dialog.open) dialog.close();
   title.hidden=false;play.hidden=true;$('debug').hidden=true;
   document.body.classList.remove('in-battle');
@@ -164,12 +168,12 @@ function home() {
 }
 function pause() {
   if(state!=='play') return;
-  state='pause';resetInput();notice('pause-status','');refreshSettings();
+  sound.stopMusic();state='pause';resetInput();notice('pause-status','');refreshSettings();
   pauseDialog.showModal();$('resume').focus();
 }
 function resume() {
   if(state!=='pause'||loading) return;
-  pauseDialog.close();state='play';accumulator=0;resetInput();
+  sound.unlock();pauseDialog.close();state='play';accumulator=0;resetInput();
   gameField.focus({preventScroll:true});
 }
 function swap() {
@@ -205,7 +209,7 @@ function updateHUD() {
   str('goal-title',fighting?(game.remaining<=12?'残存細菌を捜索':'仲間を率いて細菌を駆逐'):
     game.phase==='handoff'?'好中球と交代して反撃':'赤血球で下の救援地点へ');
   str('goal-detail',fighting?'反撃 '+formatTime(game.time-game.fightAt)+(game.remaining<=12?' · ミニマップの点を追う':' · 仲間に近づくと自動で誘導'):
-    game.phase==='handoff'?'好中球に近づき、交代を押す':'青い通路は細菌だけ減速 · 分岐を選んで下へ');
+    game.phase==='handoff'?'好中球に近づき、交代を押す':'青い通路で距離を稼ぎ、角を曲がって追跡を切る');
   updateSupplyHUD();
   notice('arrival',game.messageUntil>game.time?game.message:'');
   $('sensor-warning').hidden=settings.mode!=='tilt'||Boolean(tilt.fresh());
@@ -228,6 +232,7 @@ function updateHUD() {
   if(debugEnabled) updateDebugMetrics();
 }
 function end() {
+  sound.stopMusic();
   state='result';winSince=nowSeconds();resetInput();
   const won=game.result==='win', data=game.metrics.totals, peak=game.metrics.peak;
   if(won&&!debugEnabled) saveRecord(game.stage.id,{time:game.time});
@@ -399,6 +404,7 @@ function frame(ms) {
       game.tick(step,vector);
       accumulator-=step;
     }
+    sound.music(game.result||document.hidden?null:game.phase==='fight'?'fight':'escape');
     processing=performance.now()-before;
     if(now>=hudAt||game.result) {hudAt=now+.09;updateHUD();}
     renderer.paint(game);

@@ -19,7 +19,7 @@ const links=[
 
 // Blue sections occupy the full width of their link.
 const slowLinks=[
-  [2,0,'S'],[0,3,'E'],[3,4,'S'],
+  [1,0,'E'],[2,0,'S'],[0,1,'S'],[1,2,'S'],[4,2,'E'],[0,3,'E'],[3,4,'S'],
   [1,6,'S'],[4,8,'S'],[0,9,'E'],[3,10,'S'],[5,11,'S'],
   [2,12,'S'],[0,13,'S'],[4,14,'S'],[1,15,'S'],[3,16,'S'],[5,17,'S'],
   [2,18,'S'],[4,19,'S'],[0,20,'S'],[3,21,'S'],[1,22,'S'],[5,23,'S'],
@@ -71,7 +71,7 @@ function build() {
 }
 
 export const MAZE={
-  id:'wound-narrow-chase',cols,rows,tileSize,tiles:build(),
+  id:'wound-dodge',cols,rows,tileSize,tiles:build(),
   start:center([12,18]),source:center([13,4]),rescue:center([17,215]),
   spawn:spawnTiles.map(center),
   cut:[[119,28],[186,28],[173,46],[181,59],[159,57],[151,89],[143,60],[132,62],[135,48],[108,43]],

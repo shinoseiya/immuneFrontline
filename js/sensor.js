@@ -62,8 +62,11 @@ export class TiltSensor {
     if (!this.fresh()||!this.zero) { this.reset(); return {x:0,y:0}; }
     if (this.sample.angle!==this.zero.angle) this.recenter();
     const thresholds=SENSITIVITY[sensitivity];
-    this.x=hysteresis(wrap(this.sample.values[0]-this.zero.values[0]),this.x,thresholds);
-    this.y=hysteresis(wrap(this.sample.values[1]-this.zero.values[1]),this.y,thresholds);
-    return {x:this.x,y:this.y};
+    const xAngle=wrap(this.sample.values[0]-this.zero.values[0]);
+    const yAngle=wrap(this.sample.values[1]-this.zero.values[1]);
+    this.x=hysteresis(xAngle,this.x,thresholds);
+    this.y=hysteresis(yAngle,this.y,thresholds);
+    const tiltAxis=this.x&&(!this.y||Math.abs(xAngle)>Math.abs(yAngle))?'x':'y';
+    return {x:this.x,y:this.y,tiltAxis};
   }
 }

@@ -1,6 +1,6 @@
 import { CELLS,RULES,WORLD } from './config.js';
 import { STAGES } from './stages.js';
-import { distance,Navigation,Spatial,unit,clamp } from './geometry.js';
+import { distance,Navigation,Spatial,clamp } from './geometry.js';
 import { cellSpeed,loseCell,makeCell,startExhaustion,supplyActive } from './cells.js';
 import { spawnGerm,tickPathogens } from './pathogens.js';
 import { tickCombat } from './combat.js';
@@ -98,8 +98,9 @@ export class Game {
       startExhaustion(this,cell);
       if(!cell.dead&&cell.exhaustedUntil!==null&&this.time+1e-8>=cell.exhaustedUntil) loseCell(this,cell,'exhaustion');
     }
-    const dir=unit(input.x,input.y),player=this.player;
+    const player=this.player;
     if(!player.dead&&!player.meal&&(!this.allAI||this.phase!=='fight')) {
+      const dir=this.nav.cornerAssist(player,input);
       this.nav.move(player,dir.x,dir.y,cellSpeed(this,player),dt);
       if(player.moving) this.direction=dir;
     } else player.moving=false;

@@ -9,7 +9,7 @@ export function loadSettings() {
   const data=read('settings',{});
   return {mode:data.mode==='tilt'?'tilt':'buttons',
     sensitivity:['high','normal','low'].includes(data.sensitivity)?data.sensitivity:'normal',
-    sound:data.sound!==false,stage:0};
+    sound:data.sound!==false,music:(data.music??data.sound)!==false,stage:0};
 }
 export function saveSettings(data) {write('settings',data);}
 export function records() {return read('records',{});}
