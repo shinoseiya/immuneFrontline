@@ -1,90 +1,61 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { Game } from '../js/game.js';
-import { CELLS, RULES } from '../js/config.js';
-import { updateFront } from '../js/front.js';
-import { loseCell, startExhaustion, supplyActive } from '../js/cells.js';
-import { tickSupply, editSupply, supplyState } from '../js/supply.js';
+import { editSupply,supplyRate,tickSupply } from '../js/supply.js';
+import { loseCell,makeCell,startExhaustion } from '../js/cells.js';
 import { spawnGerm } from '../js/pathogens.js';
 import { tickCombat } from '../js/combat.js';
-import { battleLog } from '../js/metrics.js';
+import { tickAI } from '../js/ai.js';
 
-const create=(index=0)=>new Game(index,{random:()=>.45});
-const stream=(game,type)=>game.supply.find(s=>s.type===type);
-test('independent schedules, overlapping recruitment, stage-specific cells and vessel entries',()=>{
-  const g=create(1), skin=create();
-  assert.equal(stream(skin,'nk'),undefined);
-  assert.equal(stream(skin,'killer'),undefined);
-  g.time=12;tickSupply(g);
-  assert.equal(stream(g,'neut').supplied,2);
-  const newCells=g.allies.filter(c=>c!==g.player);
-  assert.equal(new Set(newCells.map(c=>Math.round(c.x/40))).size,2);
-  for(const t of [19,26,40,60,90,120,140,160]) {
-    for(const cell of g.allies) if(cell!==g.player) loseCell(g,cell);
-    g.time=t;tickSupply(g);
+function scenario() {
+  const game=new Game(0);
+  Object.assign(game.red,game.nav.open(game.stage.rescue));
+  game.tick(1/60);assert.ok(game.swap());game.germs=[];game.indexSpace();
+  return game;
+}
+test('continuous supply uses phase-relative independent rates and fractional intervals',()=>{
+  const game=scenario(),[neut,macro,helper,plasma]=game.supply;
+  const t=game.fightAt;
+  for(const [offset,expected] of [[0,1],[10,2],[20,3],[45,4]]) {
+    game.time=t+offset;assert.equal(supplyRate(game,neut),expected);
   }
-  assert.equal(stream(g,'neut').lastAt,160);
-  assert.equal(stream(g,'macro').lastAt,160);
-  assert.equal(stream(g,'nk').lastAt,160);
-  assert.equal(stream(g,'killer').lastAt,160);
-  assert.ok(stream(g,'helper').supplied>0);
-  assert.ok(stream(g,'plasma').supplied>0);
+  game.time=t+60;
+  assert.equal(supplyRate(game,macro),2);assert.equal(supplyRate(game,helper),.2);assert.equal(supplyRate(game,plasma),0);
+  tickSupply(game,helper);assert.equal(helper.supplied,1);
+  game.time=t+64.9;tickSupply(game);assert.equal(helper.supplied,1);
+  game.time=t+65;tickSupply(game);assert.equal(helper.supplied,2);
 });
-test('active cap skips backlogs, exhaustion releases a slot, and dead units do not occupy slots',()=>{
-  const g=create(), neut=stream(g,'neut');
-  g.time=15;editSupply(g,neut,{cap:3});
-  tickSupply(g);
-  assert.equal(neut.supplied,2);
-  g.time=24;tickSupply(g);
-  assert.equal(supplyState(g,neut),'full');
-  assert.equal(neut.supplied,2);
-  const cell=g.allies[1];
-  cell.capacity=0;startExhaustion(g,cell);tickSupply(g);
-  assert.equal(neut.supplied,3);
-  assert.equal(neut.next,31);
-  assert.equal(g.allies.filter(supplyActive).length,3);
-  loseCell(g,g.allies[2]);g.time=31;tickSupply(g);
-  assert.equal(neut.supplied,4);
+test('caps release only when slots free and supply does not accumulate backlog',()=>{
+  const game=scenario(),stream=game.supply[0];
+  editSupply(game,stream,{start:0,rate:2,cap:3});tickSupply(game);
+  assert.equal(stream.supplied,0);
+  game.time+=20;game.allies[1].capacity=0;startExhaustion(game,game.allies[1]);tickSupply(game);
+  assert.equal(stream.supplied,1);tickSupply(game);assert.equal(stream.supplied,1);
 });
-test('configuration changes observe start, next interval, quantities, and end',()=>{
-  const g=create(), neut=stream(g,'neut');
-  editSupply(g,neut,{start:3,count:2,interval:6,cap:10,end:12});
-  g.time=2;tickSupply(g);assert.equal(neut.supplied,0);
-  g.time=3;tickSupply(g);assert.equal(neut.supplied,2);
-  g.time=9;tickSupply(g);assert.equal(neut.supplied,4);
-  g.time=15;tickSupply(g);assert.equal(neut.supplied,4);
-  assert.equal(supplyState(g,neut),'ended');
+test('guidance acquires nearby allies, retains tether, and releases distant cells',()=>{
+  const game=scenario(),leader=game.player,ally=game.allies.find(c=>c!==leader);
+  Object.assign(ally,{x:leader.x+40,y:leader.y});
+  game.indexSpace();tickAI(game,1/60);assert.ok(ally.guided);
+  Object.assign(ally,{x:leader.x+110,y:leader.y});
+  game.indexSpace();tickAI(game,1/60);assert.ok(ally.guided);
+  Object.assign(ally,{x:leader.x,y:leader.y-175});
+  game.indexSpace();tickAI(game,1/60);assert.ok(!ally.guided);
 });
-test('front reports an affected area and clears once threats are gone',()=>{
-  const g=create();
-  assert.ok(g.front.area>0&&g.front.reach>0);
-  g.time=1;g.germs=[];updateFront(g);
-  assert.equal(g.front.area,0);
-  assert.equal(g.front.reach,0);
+test('macro consumes corpses without using bacterial capacity and reduces local inflammation',()=>{
+  const game=scenario(),mac=makeCell(game,'macro',170,2575),dead=makeCell(game,'neut',170,2575);
+  game.player=mac;loseCell(game,dead);
+  Object.assign(game.corpses[0],{x:mac.x,y:mac.y});
+  const i=game.nav.node(mac,true);game.front.inflammation[i]=.9;
+  game.indexSpace();tickCombat(game,1/60);assert.equal(mac.meal.food,game.corpses[0]);
+  game.time=mac.meal.done;tickCombat(game,1/60);
+  assert.ok(game.corpses[0].dead);assert.equal(mac.capacity,20);assert.ok(game.front.inflammation[i]<.9);
 });
-test('charge and attribution follow the cell at meal start and preserve unused losses',()=>{
-  const g=create(), p=g.player;
-  g.germs=[];
-  const germ=spawnGerm(g,'normal',p.x,p.y);
-  tickCombat(g,.01);
-  assert.equal(g.metrics.cells.neut.charged,1);
-  g.allAI=true;g.time=RULES.phagoTime+.05;tickCombat(g,.05);
-  assert.ok(germ.dead);assert.equal(g.metrics.totals.playerCleared,1);
-  loseCell(g,p);assert.equal(g.metrics.totals.unusedDeaths,1);
-  assert.equal(g.metrics.totals.unusedCapacity,CELLS.neut.capacity-1);
-});
-test('metrics are sampled every ten seconds and a clear still ignores remaining corpses',()=>{
-  const g=create(1);
-  g.germs=[];g.tissue.forEach(t=>{t.infected=false;});
-  g.incursions=[[13,'virus',1]];
-  for(let i=0;i<720;i++) g.tick(1/60);
-  assert.deepEqual(g.metrics.records.map(r=>Math.round(r.time)),[0,10]);
-  const log=JSON.parse(JSON.stringify(battleLog(g)));
-  assert.equal(log.stage,'virus');assert.equal(log.streams.length,6);
-  const stats=log.records.at(-1);
-  assert.equal(stats.rates.capacity,0);
-  assert.equal(stats.nominal,0);
-  loseCell(g,g.allies.find(c=>c!==g.player));
-  g.incursions=[];g.tick(1/60);
-  assert.equal(g.result,'win');assert.ok(g.corpses.length);
+test('antibody makes capsules cheaper and a nearby helper shortens meal',()=>{
+  const game=scenario(),p=game.player;
+  game.allies=[p];
+  const germ=spawnGerm(game,'capsule',p.x,p.y);germ.shield=true;
+  makeCell(game,'helper',p.x,p.y);
+  game.indexSpace();tickCombat(game,1/60);
+  assert.equal(p.capacity,7);
+  assert.ok(Math.abs(p.meal.done-game.time-.8*.75*.78)<1e-7);
 });

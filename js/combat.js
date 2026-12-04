@@ -1,133 +1,111 @@
-import { CELLS, RULES } from './config.js';
-import { distance, unit } from './geometry.js';
+import {distance,unit,clamp} from './geometry.js';
 import { killGerm } from './pathogens.js';
-import { addCorpse, loseCell, startExhaustion } from './cells.js';
+import { loseCell,startExhaustion } from './cells.js';
 
-export function phagoCost(game,cell,object) {
-  if (object.dead || object.caught) return Infinity;
-  if (object.type==='virus') {
-    return game.stage.virusCleanup && cell.type==='neut' && !object.neutralUntil ? 1 : Infinity;
-  }
-  return object.type==='capsule' && !object.shield ? RULES.capsuleCost : 1;
+export function phagoCost(game,cell,germ) {
+  if(germ.dead||germ.caught||!cell.capacity) return Infinity;
+  return germ.type==='capsule'&&!germ.shield?game.rules.capsuleCost:1;
 }
-export function compatible(cell,tissue) {
-  return tissue.infected && (cell.type==='nk' || cell.type==='killer' && cell.antigen===tissue.antigen);
-}
-export const phagoRange = (a,b) => a.r+b.r+RULES.contact+(b.shield?5:0);
-function nearest(items,origin) {
-  let best, min=Infinity;
-  for (const item of items) {
-    const d=distance(origin,item);
-    if (d<min) { best=item; min=d; }
+export const phagoRange=(a,b,game)=>a.r+b.r+game.rules.contact+(b.shield?3:0);
+function nearestReach(game,cell,items,allowed) {
+  let best,range=Infinity;
+  for(const item of items) {
+    const d=distance(cell,item);
+    if(d<=phagoRange(cell,item,game)&&d<range&&allowed(item)&&game.nav.visible(cell,item,0)) {best=item;range=d;}
   }
   return best;
 }
-function phagocytose(game,cell,multiplier) {
-  if (cell.meal && game.time>=cell.meal.done) {
+function phagocytose(game,cell,mult) {
+  const {rules,defs,front,nav}=game;
+  if(cell.meal&&game.time+1e-8>=cell.meal.done) {
     const {food,byPlayer}=cell.meal;
-    delete cell.meal;
-    cell.cooldown=0;
-    if (food.corpse) {
+    delete cell.meal;delete food.caught;
+    if(food.corpse) {
       food.dead=true;
-      game.inflammation=Math.max(0,game.inflammation-RULES.cleanupInflammation);
-      cell.cleanupAt=game.time+RULES.cleanupInterval*multiplier;
+      const n=nav.node(food,true);
+      if(n>=0) {
+        front.inflammation[n]=Math.max(0,front.inflammation[n]-rules.cleanupInflammation);
+        for(const i of nav.links[n]) front.inflammation[i]=Math.max(0,front.inflammation[i]-rules.cleanupInflammation*.5);
+      }
+      cell.cleanupAt=game.time+rules.cleanupInterval*mult;
       game.fx('clean',food);
-    } else killGerm(game,food,byPlayer,cell.type);
+    } else killGerm(game,food,byPlayer);
   }
-  if (cell.meal || cell.cooldown>0) return;
-  const inReach=g=>distance(cell,g)<=phagoRange(cell,g);
-  const germ=nearest(game.germs.filter(g=>phagoCost(game,cell,g)<=cell.capacity&&inReach(g)),cell);
-  const pursuingBacteria=cell!==game.player&&cell.focus&&!cell.focus.corpse&&!cell.focus.dead&&
-    !cell.focus.caught&&distance(cell,cell.focus)<=RULES.macroDangerRange;
-  const cleanupReady=cell.type==='macro'&&game.time>=cell.cleanupAt&&!pursuingBacteria;
-  const food=germ??(cleanupReady?nearest(game.corpses.filter(c=>!c.caught&&!c.dead&&inReach(c)),cell):null);
-  if (!food) return;
-  const duration=(food.corpse?RULES.cleanupTime:food.type==='capsule'&&!food.shield?RULES.capsuleTime:RULES.phagoTime)*multiplier;
-  if (!food.corpse) {
+  if(cell.meal||cell.exhaustedUntil!==null) return;
+  const germ=nearestReach(game,cell,game.germSpace.near(cell.x,cell.y,32),g=>phagoCost(game,cell,g)<=cell.capacity);
+  const food=germ??(cell.type==='macro'&&game.time>=cell.cleanupAt?
+    nearestReach(game,cell,game.corpseSpace.near(cell.x,cell.y,32),c=>!c.dead&&!c.caught):null);
+  if(!food) return;
+  const duration=mult*(food.corpse?rules.cleanupTime:defs[cell.type].mealTime*
+    (food.type==='capsule'&&!food.shield?rules.capsuleMultiplier:food.shield?.78:1));
+  if(!food.corpse) {
     const cost=phagoCost(game,cell,food);
-    cell.capacity-=cost;game.metrics.charged(game,cell,food,cost);
-    startExhaustion(game,cell);
+    cell.capacity-=cost;game.metrics.charged(game,cell,food,cost);startExhaustion(game,cell);
   }
-  food.caught=cell;
-  cell.effect=duration;
-  cell.cooldown=duration;
+  food.caught=cell;cell.moving=false;cell.effect=duration;cell.mode='feeding';
   cell.meal={food,started:game.time,done:game.time+duration,byPlayer:cell===game.player&&!game.allAI};
-  if (!food.corpse) game.fx('eat',cell);
+  game.fx('eat',cell);
 }
-function emitAntibody(game,cell) {
-  const options=game.germs.filter(g=>!g.dead&&!g.caught&&!g.shield&&!g.neutralUntil&&
-    (g.type!=='virus'||g.antigen===cell.antigen)&&distance(g,cell)<=RULES.antibodyRange);
-  const target=nearest(options,cell);
-  const angle=game.random()*Math.PI*2;
-  game.antibodies.push({x:cell.x,y:cell.y,target,dx:Math.cos(angle),dy:Math.sin(angle),
-    life:RULES.antibodyLife,antigen:cell.antigen,byPlayer:cell===game.player&&!game.allAI});
-  game.fx('antibody',cell);
+function hurt(game,cell,dt) {
+  cell.harm=Math.max(0,cell.harm-dt);
+  if(cell.harm>0) return;
+  const {rules}=game;
+  let group=0,toxins=0,touch=0;
+  for(const g of game.germSpace.near(cell.x,cell.y,Math.max(rules.crowdRadius,rules.toxinRange))) {
+    if(g.dead||g.caught) continue;
+    const d=distance(g,cell);
+    if(d<=cell.r+g.r&&game.nav.visible(cell,g,0)) touch++;
+    if(d<=rules.crowdRadius) group++;
+    if(d<=rules.toxinRange&&g.type==='toxin') toxins++;
+  }
+  const damage=cell.type==='red'?touch?rules.chaseDamage+Math.min(4,touch-1):0:
+    (group>=rules.crowdCount?rules.crowdDamage+Math.min(4,group-rules.crowdCount):0)+Math.min(3,toxins)*rules.toxinHit;
+  if(!damage) return;
+  cell.hp=clamp(cell.hp-damage,0,game.defs[cell.type].hp);
+  cell.harm=rules.contactInterval;
+  game.fx('hit',cell);
+  if(!cell.hp) loseCell(game,cell);
+}
+function emit(game,cell) {
+  const rules=game.rules;
+  let target,best=rules.antibodyRange;
+  for(const g of game.germSpace.near(cell.x,cell.y,rules.antibodyRange)) {
+    const d=distance(g,cell);
+    if(!g.dead&&!g.caught&&!g.shield&&!g.antibody&&d<best&&game.nav.visible(cell,g,0)) {target=g;best=d;}
+  }
+  if(!target) return;
+  target.antibody=true;
+  game.antibodies.push({x:cell.x,y:cell.y,target,life:rules.antibodyLife});
 }
 export function tickCombat(game,dt) {
-  const helpers=game.allies.filter(a=>!a.dead&&a.type==='helper');
-  for (const cell of game.allies) {
-    if (cell.dead) continue;
-    const def=CELLS[cell.type];
-    cell.cooldown=Math.max(0,cell.cooldown-dt);
-    cell.effect=Math.max(0,cell.effect-dt);
-    const supported=helpers.some(a=>a!==cell&&distance(a,cell)<=CELLS.helper.range);
-    const mult=supported?1-CELLS.helper.boost:1;
-    if (def.capacity) phagocytose(game,cell,mult);
-    if (def.damage && !cell.cooldown) {
-      const target=nearest(game.tissue.filter(t=>compatible(cell,t)&&distance(cell,t)<=def.range),cell);
-      if (target) {
-        cell.cooldown=def.interval*mult;
-        cell.effect=.25;
-        target.hp-=def.damage;
-        game.fx('zap',target,cell);
-        if (target.hp<=0) {
-          target.dead=true; target.infected=false;
-          addCorpse(game,target,'tissue',7);
-          game.kills++;
-          game.metrics.eliminate('infected',cell===game.player&&!game.allAI,cell.type);
-          game.fx('pop',target);
-        }
-      }
-    }
-    if (cell.type==='plasma' && !cell.cooldown) {
-      cell.cooldown=def.interval*mult;
-      emitAntibody(game,cell);
-    }
-    cell.harm=Math.max(0,cell.harm-dt);
-    if (!cell.harm) {
-      let crowd=0, toxins=0;
-      for (const g of game.germs) {
-        if (g.type==='virus'||g.dead||g.caught) continue;
-        const d=distance(g,cell);
-        if (d<=RULES.crowdRadius) crowd++;
-        if (g.type==='toxin'&&d<=RULES.toxinRange+cell.r) toxins++;
-      }
-      const damage=(crowd>=RULES.crowdCount?RULES.crowdDamage+Math.min(4,crowd-RULES.crowdCount):0)
-        +Math.min(3,toxins)*RULES.toxinHit;
-      if (damage) {
-        cell.hp=Math.max(0,cell.hp-damage);
-        cell.harm=RULES.harmInterval;
-        game.fx('hit',cell);
-      }
-      if (cell.hp<=0) loseCell(game,cell);
-    }
+  if(game.phase!=='fight') {
+    if(!game.red.dead) hurt(game,game.red,dt);
+    return;
   }
-  for (const a of game.antibodies) {
+  const helpers=game.allies.filter(c=>!c.dead&&c.type==='helper');
+  for(const cell of game.allies) {
+    if(cell.dead) continue;
+    const def=game.defs[cell.type];
+    const supported=helpers.some(h=>distance(h,cell)<=game.defs.helper.range);
+    const mult=supported?1-game.defs.helper.boost:1;
+    cell.effect=Math.max(0,cell.effect-dt);
+    cell.cooldown=Math.max(0,cell.cooldown-dt);
+    if(def.capacity!==undefined) phagocytose(game,cell,mult);
+    if(cell.type==='plasma'&&!cell.cooldown) {
+      cell.cooldown=def.interval;emit(game,cell);
+    }
+    hurt(game,cell,dt);
+  }
+  for(const a of game.antibodies) {
+    if(a.life<=0) continue;
     a.life-=dt;
     const t=a.target;
-    if (t && !t.dead && !t.caught && !t.shield && !t.neutralUntil) {
-      if (distance(a,t)<t.r+3) {
-        if (t.type==='virus'&&a.antigen===t.antigen) {
-          t.neutralUntil=game.time+RULES.neutralizedTime;
-          t.neutralizedByPlayer=a.byPlayer;game.metrics.totals.neutralized++;
-        }
-        if (t.type!=='virus') t.shield=true;
-        a.life=0; game.fx('mark',t);
-        continue;
-      }
-      const direction=unit(t.x-a.x,t.y-a.y);
-      a.dx=direction.x; a.dy=direction.y;
+    if(t.dead||t.caught||a.life<=0) {a.life=0;delete t.antibody;continue;}
+    if(distance(a,t)<=t.r+3) {
+      t.shield=true;delete t.antibody;game.metrics.totals.marked++;
+      a.life=0;game.fx('mark',t);continue;
     }
-    a.x+=a.dx*RULES.antibodySpeed*dt; a.y+=a.dy*RULES.antibodySpeed*dt;
+    const dir=unit(t.x-a.x,t.y-a.y);
+    a.x+=dir.x*game.rules.antibodySpeed*dt;a.y+=dir.y*game.rules.antibodySpeed*dt;
   }
 }

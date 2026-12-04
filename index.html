@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#fff3ea">
-  <meta name="description" content="好中球から始まる、免疫細胞交代型アクション。">
+  <meta name="description" content="赤血球で逃げ、免疫細胞を率いて反撃するタイムアタック。">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="./manifest.json">
@@ -24,17 +24,17 @@
     </header>
     <section class="hero" aria-labelledby="heading">
       <div class="hero-copy">
-        <div class="eyebrow"><span></span> 免疫細胞交代型アクション</div>
+        <div class="eyebrow"><span></span> 迷路逃走 × 集団戦闘</div>
         <h1 id="heading">免疫戦線</h1>
         <p class="en-title">IMMUNE FRONTLINE</p>
-        <p class="intro">最初に駆けつけた好中球から、次の仲間へ。<br>細胞を交代しながら、からだを守ろう。</p>
+        <p class="intro">赤血球で救援地点まで逃げ切れ。<br>仲間を率い、来た道を取り戻せ。</p>
       </div>
-      <canvas id="title-art" class="title-art" width="960" height="520" aria-label="好中球、NK細胞、ヘルパーT細胞、形質細胞と病原体のイラスト" role="img"></canvas>
+      <canvas id="title-art" class="title-art" width="960" height="520" aria-label="赤血球と、反撃を支える免疫細胞のイラスト" role="img"></canvas>
       <canvas id="title-art-mobile" class="title-art" width="320" height="390" aria-label="好中球と仲間のイラスト" role="img"></canvas>
     </section>
     <div class="setup">
       <section class="panel" aria-labelledby="stage-label">
-        <h2 id="stage-label">ステージ選択</h2>
+        <h2 id="stage-label">タイムアタック</h2>
         <div id="stage-options" class="stage-options" role="group" aria-label="ステージ選択"></div>
         <p id="stage-hint" class="hint"></p>
       </section>
@@ -59,15 +59,14 @@
         <button type="button" id="pause" class="plain" aria-label="一時停止" title="一時停止（Esc）">Ⅱ</button>
       </div>
       <div class="metrics">
-        <div><span>経過</span><b id="clock">0:00</b></div>
+        <div><span>総タイム</span><b id="clock">0:00</b></div>
         <div><span id="health-label">組織健全度</span><b id="health">100%</b></div>
-        <div><span>病原体</span><b id="germs">0</b></div>
+        <div><span>細菌</span><b id="germs">0</b></div>
         <div><span>感染領域</span><b id="front-area">0%</b></div>
-        <div><span>次の援軍</span><b id="next-wave">あと15秒</b></div>
+        <div><span id="phase-metric">救援まで</span><b id="next-wave">―</b></div>
       </div>
       <section class="objective" aria-label="ステージ目標">
         <div><strong id="goal-title"></strong><span id="goal-detail"></span></div>
-        <progress id="goal-progress" aria-label="ステージ目標の進行度" value="0" max="100"></progress>
       </section>
       <details id="supply-details" class="supply-status">
         <summary id="supply-summary">援軍の供給状況</summary>
@@ -76,8 +75,9 @@
     </header>
     <div class="battle">
       <div class="field">
-        <canvas id="world" width="360" height="540" aria-label="戦場。青い輪が操作中の細胞、赤紫の境界が感染前線です。" role="img"></canvas>
-        <p id="incursion" class="incursion" role="status" hidden></p><p id="arrival" class="arrival" role="status" hidden></p>
+        <canvas id="world" width="360" height="540" aria-label="縦スクロールの戦場。青い輪が操作中の細胞、緑色が感染領域です。" role="img"></canvas>
+        <canvas id="minimap" width="88" height="392" aria-label="全域のミニマップ。青は現在地、緑は感染領域です。" role="img" hidden></canvas>
+        <p id="arrival" class="arrival" role="status" hidden></p>
         <p id="sensor-warning" class="sensor-warning" hidden>傾斜信号が途絶えました。移動を停止しています。</p>
       </div>
     </div>
@@ -117,14 +117,13 @@
       <h2 id="result-label"></h2><p id="reason"></p>
       <p id="result-status" class="notice" role="status" hidden></p><dl id="results" class="results"></dl>
       <button type="button" id="retry" class="primary full">再挑戦</button>
-      <button type="button" id="next-stage" class="plain full">次のステージ</button>
       <button type="button" class="plain full" data-home>タイトルに戻る</button>
     </div>
   </dialog>
   <dialog id="book-dialog" aria-labelledby="book-label">
     <div class="dialog-body">
       <header class="dialog-header"><div><p class="dialog-eyebrow">CELL GUIDE</p><h2 id="book-label">細胞図鑑</h2></div><button type="button" id="close-book" class="plain" aria-label="図鑑を閉じる">✕</button></header>
-      <p class="hint">時間、体力、速度、貪食数、交代操作はゲーム上の表現です。図鑑では生体内の役割とゲーム内の能力を分けて掲載しています。</p>
+      <p class="hint">赤血球の逃走、細菌の追跡、迷路、誘導や操作の交代、時間と貪食回数、貪食中の移動停止、移動する形質細胞の抗体放出はゲーム上の表現です。</p>
       <div id="book-entries" class="book-entries"></div>
     </div>
   </dialog>

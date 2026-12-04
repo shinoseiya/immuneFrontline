@@ -1,142 +1,123 @@
-import { RULES } from './config.js';
-import { STAGES, TISSUE } from './stages.js';
-import { clamp, distance, move, Navigation, unit, visible } from './geometry.js';
-import { cellSpeed, loseCell, makeCell, startExhaustion } from './cells.js';
-import { spawnGerm, tickPathogens } from './pathogens.js';
+import { CELLS,RULES,WORLD } from './config.js';
+import { STAGES,TISSUE } from './stages.js';
+import { distance,Navigation,Spatial,unit,clamp } from './geometry.js';
+import { cellSpeed,loseCell,makeCell,startExhaustion,supplyActive } from './cells.js';
+import { spawnGerm,tickPathogens } from './pathogens.js';
 import { tickCombat } from './combat.js';
 import { tickAI } from './ai.js';
-import { makeStreams, slots, tickSupply } from './supply.js';
+import { makeStreams,tickSupply } from './supply.js';
 import { BattleMetrics } from './metrics.js';
-import { makeFront, updateFront } from './front.js';
-import { makeObjective, stageOutcome, updateObjective } from './objectives.js';
+import { makeFront,updateFront } from './front.js';
+import { checkRescue,stageOutcome } from './objectives.js';
 
+export function seeded(seed) {
+  let value=seed>>>0;
+  return ()=>{value=(Math.imul(1664525,value)+1013904223)>>>0;return value/4294967296;};
+}
+let navigation;
 export class Game {
-  constructor(index=0, {random=Math.random, sound=()=>{}, allAI=false}={}) {
-    this.index=index; this.stage=STAGES[index]; this.random=random; this.sound=sound; this.allAI=allAI;
-    this.time=0; this.health=100; this.inflammation=0; this.id=1;
-    this.kills=0; this.swaps=0; this.swapAt=0; this.result=null;
-    this.allies=[]; this.germs=[]; this.corpses=[]; this.antibodies=[]; this.effects=[];
-    this.tissue=TISSUE.map(([x,y,r],i)=>({x,y,r,id:-(i+1),infected:false,dead:false}));
-    if(this.stage.wound) this.tissue=this.tissue.filter(t=>!this.stage.wound.cutCells.includes(-t.id-1));
-    this.nav=new Navigation(this.tissue);
-    this.objective=makeObjective(this.stage);
-    this.nextIncursion=this.stage.wound?.entryRate;
+  constructor(index=0,{seed=RULES.seed,sound=()=>{},rules={},defs={},guidance=true,allAI=false}={}) {
+    this.stage=STAGES[0];this.index=0;
+    this.seed=seed;this.random=seeded(seed);this.sound=sound;
+    this.rules={...RULES,...rules};
+    this.defs=Object.fromEntries(Object.entries(CELLS).map(([type,d])=>[type,{...d,...defs[type]}]));
+    this.nav=navigation??=new Navigation(TISSUE.map(([x,y,r])=>({x,y,r})),this.stage.start);
+    this.tissue=TISSUE.map(([x,y,r],id)=>({x,y,r,id}));
+    this.metrics=new BattleMetrics();this.front=makeFront(this.nav);
     this.supply=makeStreams(this.stage);
-    this.front=makeFront();this.metrics=new BattleMetrics();
-    this.incursions=this.stage.incursions.slice();
-    this.player=makeCell(this,'neut',this.stage.start.x,this.stage.start.y);
-    for (const [type,count] of Object.entries(this.stage.initial)) this.invade(type,count,true);
-    if(this.stage.wound) {
-      const wound=this.stage.wound;
-      for(let i=0;i<wound.forwardCount;i++) {
-        const x=wound.x+(i-(wound.forwardCount-1)/2)*14;
-        const g=spawnGerm(this,'normal',x,wound.tip-28+this.random()*28);
-        if(g) {g.invasive=true;g.headStart=true;}
-      }
+    this.germSpace=new Spatial();this.allySpace=new Spatial();this.corpseSpace=new Spatial();
+    this.claims=new Map();this.allies=[];this.corpses=[];this.germs=[];this.effects=[];this.antibodies=[];
+    this.guidance=guidance;this.allAI=allAI;this.guided=0;
+    this.id=1;this.time=0;this.health=100;this.phase='escape';this.result=null;
+    this.escapeAt=null;this.fightAt=null;this.fightCount=null;this.swaps=0;this.swapAt=0;
+    this.nextIncursion=this.rules.entryInterval;this.direction={x:0,y:-1};this.trail=[];
+    this.player=this.red=makeCell(this,'red',this.stage.start.x,this.stage.start.y);
+    this.rescueDistance=this.nav.field(this.nav.node(this.stage.rescue,true));
+    for(let i=0;i<this.rules.initial;i++) {
+      const x=102+this.random()*152, y=i<3?119+this.random()*62:43+this.random()*38;
+      spawnGerm(this,i%5===4?'capsule':'normal',x,y);
     }
-    this.health=100;
-    updateObjective(this,0);updateFront(this);this.metrics.begin(this);
+    this.initialCount=this.germs.length;this.indexSpace();updateFront(this);this.metrics.tick(this);
   }
-  get infected() { return this.tissue.filter(o=>o.infected).length; }
-  get remaining() { return this.germs.length+this.infected; }
-  get alive() { return this.allies.filter(a=>!a.dead).length; }
-  get nextSupply() {
-    return this.supply.filter(s=>(s.end===undefined||Math.max(this.time,s.next)<s.end)&&slots(this,s))
-      .sort((a,b)=>a.next-b.next)[0];
-  }
-  get score() {
-    return Math.max(0,Math.round(this.health-this.inflammation*RULES.resultInflammationPenalty-
-      this.corpses.length*RULES.resultCorpsePenalty));
-  }
-  get nearest() {
-    let best=null, min=RULES.swapRadius;
-    for (const cell of this.allies) {
-      if (cell.dead || cell===this.player) continue;
-      const d=distance(cell,this.player);
-      if (d<=min && visible(this.tissue,this.player,cell,0)) { best=cell; min=d; }
+  get alive(){return this.allies.length;}
+  get remaining(){return this.germs.length;}
+  get camera(){return clamp(this.player.y-WORLD.view*.54,0,WORLD.height-WORLD.view);}
+  get nearest(){
+    if(this.phase==='escape'||this.player.dead) return null;
+    let best,priority=Infinity,range=this.rules.swapRadius;
+    for(const cell of this.allies) {
+      if(cell===this.player||cell.dead) continue;
+      const d=distance(this.player,cell);
+      if(d>this.rules.swapRadius||!this.nav.visible(this.player,cell,0)) continue;
+      const rank=supplyActive(cell)&&(cell.capacity===undefined||cell.capacity>0)&&!cell.meal?0:cell.meal?1:2;
+      if(rank<priority||rank===priority&&d<range) {best=cell;priority=rank;range=d;}
     }
-    return best;
+    return best??null;
   }
-  get canSwap() { return !this.player.dead&&this.time>=this.swapAt&&!this.result; }
+  get canSwap(){return !this.result&&!this.player.dead&&this.time+1e-8>=this.swapAt;}
+  get rescueRemaining(){
+    const i=this.nav.node(this.red,true);
+    return Math.max(0,(this.rescueDistance[i]??0)*WORLD.grid);
+  }
+  get inflammation(){return this.front.inflammation.reduce((sum,value)=>sum+value,0)/this.front.inflammation.length*100;}
+  announce(message,seconds=2.6){this.message=message;this.messageUntil=this.time+seconds;}
   fx(type,at,from=null) {
     this.effects.push({type,x:at.x,y:at.y,from:from&&{x:from.x,y:from.y},start:this.time});
-    if (['arrival','swap','win','lose'].includes(type) || type==='eat'&&at===this.player) this.sound(type);
-  }
-  invade(type,count,initial=false,source=this.stage.source) {
-    for (let i=0;i<count;i++) {
-      if(this.stage.wound) {
-        const x=source.x+(this.random()-.5)*this.stage.wound.width*.78;
-        const y=initial?45+this.random()*115:31+this.random()*25;
-        if(spawnGerm(this,type,x,y)&&!initial) this.metrics.totals.incursions++;
-        continue;
-      }
-      const angle=this.random()*Math.PI*2;
-      const r=type==='infected'?30+44*i:initial?14+this.random()*48:6+this.random()*16;
-      const germ=spawnGerm(this,type,source.x+Math.cos(angle)*r,source.y+Math.sin(angle)*r);
-      if(germ&&!initial) {
-        this.metrics.totals.incursions++;
-        if(source!==this.stage.source&&type!=='infected') {
-          germ.signalAt=this.time+(type==='virus'?RULES.virusSideSignalDelay:RULES.sideSignalDelay);
-        }
-      }
-    }
-  }
-  unleashWave() {
-    const stream=this.nextSupply;
-    if (stream) tickSupply(this,stream);
+    if(['arrival','swap','win','lose'].includes(type)||type==='eat'&&at===this.player) this.sound(type);
   }
   swap() {
-    if (!this.canSwap) return false;
-    const target=this.nearest;
-    if (!target) return false;
-    this.player.planAt=0; this.player.route=[]; this.player.moving=false;
-    this.player.arrival=this.time;
-    this.player=target;
-    this.swaps++;
-    this.swapAt=this.time+RULES.swapCooldown;
-    this.fx('swap',target);
-    return true;
+    const target=this.canSwap&&this.nearest;
+    if(!target) return false;
+    if(this.phase==='handoff') {
+      this.phase='fight';this.fightAt=this.time;this.fightCount=this.germs.length;
+      this.red.retreatAt=this.time;
+      for(const cell of this.allies) this.metrics.reinforce(this,cell.type);
+      this.announce('仲間を率いて反撃開始！',4);
+    } else {
+      this.swaps++;
+      this.player.planAt=0;
+      this.player.guided=supplyActive(this.player)&&this.guidance;
+    }
+    this.player=target;target.guided=false;
+    this.swapAt=this.time+this.rules.swapCooldown;
+    this.trail=this.trail.filter(p=>distance(p,target)<this.rules.guideOut);
+    this.fx('swap',target);return true;
   }
-  tick(dt,vector={x:0,y:0}) {
-    if (this.result || dt<=0) return;
+  indexSpace() {
+    this.germSpace.build(this.germs);this.allySpace.build(this.allies);this.corpseSpace.build(this.corpses);
+  }
+  tick(dt,input={x:0,y:0}) {
+    if(this.result||dt<=0) return;
     this.time+=dt;
+    while(this.nextIncursion<=this.rules.entryUntil&&this.time+1e-8>=this.nextIncursion) {
+      if(spawnGerm(this,'normal',150+this.random()*62,49+this.random()*18)) this.metrics.totals.incursions++;
+      this.nextIncursion+=this.rules.entryInterval;
+    }
     tickSupply(this);
-    if(this.stage.wound&&!this.objective.sealed&&this.time>=this.nextIncursion) {
-      this.nextIncursion+=this.stage.wound.entryRate;
-      this.invade('normal',5);this.invade('capsule',2);
-    }
-    while (this.incursions.length && this.time>=this.incursions[0][0]) {
-      const [,type,num,source]=this.incursions.shift();
-      this.invade(type,num,false,source);
-    }
-    for (const cell of this.allies) {
+    for(const cell of this.allies) {
       startExhaustion(this,cell);
-      if (!cell.dead && (cell.hp<=0 || cell.exhaustedUntil!==null && this.time>=cell.exhaustedUntil)) {
-        loseCell(this,cell,cell.hp<=0?'combat':'exhaustion');
-      }
+      if(!cell.dead&&cell.exhaustedUntil!==null&&this.time+1e-8>=cell.exhaustedUntil) loseCell(this,cell,'exhaustion');
     }
-    const {x,y}=unit(vector.x,vector.y);
-    if (!this.player.dead&&!this.allAI) move(this.tissue,this.player,x,y,cellSpeed(this.player),dt);
-    tickAI(this,dt);
-    for (const cell of this.allies) if (!cell.dead&&cell.moving&&cell.capacity>0) cell.travelSinceMeal+=dt;
-    tickCombat(this,dt);
-    tickPathogens(this,dt);
-    this.allies=this.allies.filter(c=>!c.dead);
+    const dir=unit(input.x,input.y),player=this.player;
+    if(!player.dead&&!player.meal&&(!this.allAI||this.phase!=='fight')) {
+      this.nav.move(player,dir.x,dir.y,cellSpeed(this,player),dt);
+      if(player.moving) this.direction=dir;
+    } else player.moving=false;
+    if(this.phase==='fight'&&(!this.trail.length||distance(player,this.trail.at(-1))>=16)) {
+      this.trail.push({x:player.x,y:player.y});
+      if(this.trail.length>14) this.trail.shift();
+    }
+    checkRescue(this);
+    this.indexSpace();tickPathogens(this,dt);
+    this.germSpace.build(this.germs);
+    tickAI(this,dt);tickCombat(this,dt);
     this.germs=this.germs.filter(g=>!g.dead);
-    this.corpses=this.corpses.filter(g=>!g.dead);
+    this.allies=this.allies.filter(c=>!c.dead);
+    this.corpses=this.corpses.filter(c=>!c.dead);
     this.antibodies=this.antibodies.filter(a=>a.life>0);
-    this.effects=this.effects.filter(e=>this.time-e.start<1.15);
-    updateObjective(this,dt);
-    this.health=clamp(this.health,0,100);
-    this.result=stageOutcome(this);
-    if(this.stage.wound&&!this.result&&!this.allAI&&this.player.dead) {
-      const replacement=this.allies.filter(c=>c.exhaustedUntil===null).sort((a,b)=>distance(a,this.player)-distance(b,this.player))[0];
-      if(replacement) {
-        this.player=replacement;this.replacementUntil=this.time+2;
-        this.fx('swap',replacement);
-      }
-    }
-    updateFront(this);this.metrics.tick(this);
-    if (this.result) this.fx(this.result==='win'?'win':'lose',this.player);
+    this.effects=this.effects.filter(f=>this.time-f.start<1);
+    updateFront(this);
+    this.result=stageOutcome(this);this.metrics.tick(this);
+    if(this.result) this.fx(this.result==='win'?'win':'lose',this.player);
   }
 }

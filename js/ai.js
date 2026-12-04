@@ -1,105 +1,122 @@
-import { CELLS, RULES } from './config.js';
-import { clear, distance, move, nearPoint, unit, visible } from './geometry.js';
-import { compatible, phagoCost, phagoRange } from './combat.js';
-import { cellSpeed, cellState } from './cells.js';
+import {distance,unit} from './geometry.js';
+import {cellSpeed,supplyActive} from './cells.js';
+import {phagoCost} from './combat.js';
 
-function ranked(game,cell,options,penalty=36) {
-  return options.map(g=>({
-    g, weight:distance(cell,g)+penalty*game.allies.filter(a=>a!==cell&&!a.dead&&a.focus===g).length
-  })).sort((a,b)=>a.weight-b.weight).map(o=>o.g);
+function targetFor(game,cell) {
+  const {rules,germSpace,nav}=game;
+  let best,weight=Infinity;
+  if(cell.capacity>0) {
+    for(const g of germSpace.near(cell.x,cell.y,rules.encounter)) {
+      const d=distance(cell,g);
+      if(d>rules.encounter||phagoCost(game,cell,g)>cell.capacity) continue;
+      const next=d+(game.claims.get(g.id)??0)*22+(nav.visible(cell,g,0)?0:19);
+      if(next<weight) {best=g;weight=next;}
+    }
+  }
+  if(!best&&cell.type==='macro'&&game.time>=cell.cleanupAt) {
+    for(const c of game.corpseSpace.near(cell.x,cell.y,rules.encounter)) {
+      const d=distance(cell,c);
+      if(!c.dead&&!c.caught&&d<weight&&nav.visible(cell,c,0)) {best=c;weight=d;}
+    }
+  }
+  if(best&&!best.corpse) game.claims.set(best.id,(game.claims.get(best.id)??0)+1);
+  return best;
 }
-function approach(game,cell,goal,range,maxY) {
-  if (distance(cell,goal)<=range) return [];
-  const facing=Math.atan2(cell.y-goal.y,cell.x-goal.x);
-  const points=[];
-  for (let i=0;i<12;i++) {
-    const angle=facing+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/6;
-    const p={x:goal.x+Math.cos(angle)*(range-1.2),y:goal.y+Math.sin(angle)*(range-1.2)};
-    if (clear(game.tissue,p.x,p.y,cell.r)) points.push(p);
+function gradientGoal(game,cell) {
+  const {nav,front}=game;
+  const node=nav.node(cell);
+  let best=node,score=node<0?0:front.signal[node]+.025;
+  for(const i of nav.links[node]??[]) {
+    if(front.signal[i]>score) {best=i;score=front.signal[i];}
   }
-  points.sort((a,b)=>distance(a,cell)-distance(b,cell));
-  for (const point of points) {
-    const route=game.nav.route(cell,point,cell.r,maxY);
-    if (route.length) return route;
-  }
+  if(best>=0&&best!==node) return nav.points[best];
   return null;
 }
-function findFood(game,cell,options,maxY) {
-  for (const food of options) {
-    const path=approach(game,cell,food,phagoRange(cell,food),maxY);
-    if (path) { cell.focus=food; return path; }
+function patrol(game,cell) {
+  const step=210;
+  if(cell.patrolY===undefined) cell.patrolY=Math.max(62,cell.y-step);
+  if(Math.abs(cell.y-cell.patrolY)<33) {
+    cell.patrolY+=cell.patrolDirection??-step;
+    if(cell.patrolY<62) {cell.patrolY=62;cell.patrolDirection=step;}
+    if(cell.patrolY>game.stage.rescue.y-120) {cell.patrolY=game.stage.rescue.y-120;cell.patrolDirection=-step;}
   }
-  return null;
+  return {x:[68,153,202,284][cell.id%4],y:cell.patrolY};
 }
-function vesselEdge(game) {
-  return game.stage.entry.y-RULES.vesselMargin;
+function guideGoal(game,cell,leader) {
+  const slot=cell.id%5;
+  if(!leader.moving) {
+    const angle=slot*Math.PI*2/5+cell.id*.17;
+    return game.nav.open({x:leader.x+Math.cos(angle)*game.rules.regroup,y:leader.y+Math.sin(angle)*game.rules.regroup});
+  }
+  const back=game.trail[Math.max(0,game.trail.length-(3+slot%3))]??leader;
+  const direction=game.direction;
+  const side=(slot-2)*8;
+  return game.nav.open({x:back.x-direction.y*side,y:back.y+direction.x*side});
 }
 function plan(game,cell) {
-  const def=CELLS[cell.type], active=game.player.dead?game.stage.start:game.player;
-  const lowHealth=cell.hp/def.hp<RULES.aiRetreatHP;
-  const disease=game.germs.filter(g=>!g.dead&&!g.caught&&
-    (!(g.signalAt>game.time)||distance(cell,g)<=RULES.aiLocalSignalRange));
-  cell.focus=null;
-  if (cell.type==='neut') {
-    const edge=vesselEdge(game);
-    const options=ranked(game,cell,disease.filter(g=>g.y<edge&&phagoCost(game,cell,g)<=cell.capacity));
-    const maxY=cell.y<=edge?edge:undefined;
-    const path=findFood(game,cell,options,maxY);
-    if (path) return path;
-    if (active.y<edge-24) return approach(game,cell,active,24+(cell.id%4)*5,maxY)??[];
-    if (cell.y>edge) return game.nav.route(cell,game.stage.start,cell.r);
-    return [];
+  const local=targetFor(game,cell);
+  cell.focus=local;
+  if(local) {
+    cell.mode='combat';
+    return local;
   }
-  if (cell.type==='macro') {
-    const bacteria=ranked(game,cell,disease.filter(g=>phagoCost(game,cell,g)<=cell.capacity));
-    const corpses=ranked(game,cell,game.corpses.filter(c=>!c.caught&&!c.dead));
-    const danger=bacteria.filter(g=>distance(cell,g)<=RULES.macroDangerRange);
-    const nearby=corpses.filter(c=>distance(cell,c)<=RULES.macroDangerRange);
-    const distant=[...bacteria,...corpses].filter(item=>distance(cell,item)>RULES.macroDangerRange);
-    const path=findFood(game,cell,[...danger,...nearby,...ranked(game,cell,distant)]);
-    if (path) return path;
+  if(cell.guided) {
+    cell.mode=cell.mode==='combat'?'regroup':'follow';
+    return guideGoal(game,cell,game.player);
   }
-  if (!lowHealth && def.damage) {
-    for (const target of ranked(game,cell,game.tissue.filter(t=>compatible(cell,t))).slice(0,8)) {
-      const path=approach(game,cell,target,def.range);
-      if (path) { cell.focus=target; return path; }
-    }
-  }
-  if (!lowHealth && cell.type==='helper') {
-    const allies=game.allies.filter(a=>!a.dead&&a!==cell&&a.type!=='helper');
-    const nearby=a=>allies.filter(b=>distance(a,b)<def.range&&
-      (b.capacity===undefined||b.capacity>0)).length;
-    const anchor=allies.sort((a,b)=>nearby(b)-nearby(a)||distance(a,active)-distance(b,active))[0];
-    if (anchor) return approach(game,cell,anchor,25)??[];
-  }
-  if (!lowHealth && cell.type==='plasma' && disease.length) {
-    const target=ranked(game,cell,disease,0)[0], d=distance(cell,target);
-    if (d>75) return approach(game,cell,target,70)??[];
-    if (d>=46) return [];
-    const away=unit(cell.x-target.x,cell.y-target.y);
-    const point=nearPoint(game.tissue,cell.x+away.x*35,cell.y+away.y*35,cell.r,game.random);
-    return game.nav.route(cell,point,cell.r);
-  }
-  if (lowHealth) return [];
-  const path=approach(game,cell,active,24+(cell.id%4)*5);
-  return path??[];
+  cell.mode='autonomous';
+  const signal=gradientGoal(game,cell);
+  return signal??patrol(game,cell);
 }
 export function tickAI(game,dt) {
-  for (const cell of game.allies) {
-    if (cell.dead || cell===game.player&&!game.allAI) continue;
-    if (cellState(cell)==='exhausted'||game.time<cell.arrival) { cell.moving=false; continue; }
-    if (game.time>=cell.planAt) {
-      cell.planAt=game.time+RULES.aiInterval+((cell.id%7)*.011);
-      cell.route=plan(game,cell);
+  if(game.phase!=='fight') return;
+  const {nav,rules,player}=game;
+  game.claims.clear();
+  for(const c of game.allies) {
+    if(c.focus&&!c.focus.dead&&!c.focus.caught&&!c.focus.corpse) {
+      game.claims.set(c.focus.id,(game.claims.get(c.focus.id)??0)+1);
     }
-    while (cell.route.length && distance(cell,cell.route[0])<1.1) cell.route.shift();
-    if (!cell.route.length) { cell.moving=false; continue; }
-    for (let i=Math.min(cell.route.length-1,4);i>=1;i--) {
-      if (visible(game.tissue,cell,cell.route[i],cell.r)) { cell.route.splice(0,i); break; }
-    }
-    const target=cell.route[0], delta=unit(target.x-cell.x,target.y-cell.y);
-    const exiting=cell.type==='neut'&&cell.y>vesselEdge(game);
-    move(game.tissue,cell,delta.x,delta.y,Math.min(cellSpeed(cell),distance(cell,target)/dt),dt);
-    if (exiting&&cell.y<=vesselEdge(game)) {cell.route=[];cell.planAt=0;}
   }
+  for(const cell of game.allies) {
+    if(cell.dead||cell===player&&!game.allAI) continue;
+    const d=distance(cell,player);
+    const eligible=supplyActive(cell)&&(cell.capacity===undefined||cell.capacity>0);
+    if(cell.guided&&(!eligible||d>rules.guideOut||player.dead||!game.guidance)) {
+      cell.guided=false;cell.planAt=0;
+    }
+    if(!cell.guided&&eligible&&game.guidance&&cell!==player&&d<=rules.guideIn&&!player.dead&&nav.visible(cell,player,0)) {
+      cell.guided=true;cell.planAt=0;
+    }
+    if(cell.meal||cell.exhaustedUntil!==null) {
+      cell.mode=cell.meal?'feeding':'exhausted';cell.moving=false;
+      continue;
+    }
+    if(game.time+1e-8>=cell.planAt||cell.focus?.dead||cell.focus?.caught) {
+      cell.goal=plan(game,cell);
+      cell.planAt=game.time+(cell.guided?.26:rules.aiInterval)+(cell.id%9)*.017;
+      cell.nextPath=0;
+    }
+    const target=cell.goal;
+    if(!target) continue;
+    const stopping=cell.focus?cell.r+cell.focus.r+rules.contact-1:cell.guided?8:12;
+    if(distance(cell,target)<=stopping&&nav.visible(cell,target,0)) {cell.moving=false;continue;}
+    if(game.time>=cell.nextPath||!cell.waypoint||distance(cell,cell.waypoint)<3) {
+      cell.waypoint=nav.toward(cell,target,cell.r);cell.nextPath=game.time+.48;
+    }
+    const p=cell.waypoint;
+    let x=p.x-cell.x,y=p.y-cell.y;
+    const separation=rules.allySpacing;
+    for(const ally of game.allySpace.near(cell.x,cell.y,separation)) {
+      if(ally===cell||ally.dead) continue;
+      const gap=distance(ally,cell);
+      if(gap<separation) {
+        const factor=(separation-gap)*.52;
+        x+=(gap?(cell.x-ally.x)/gap:(cell.id>ally.id?1:-1))*factor;
+        y+=gap?(cell.y-ally.y)/gap*factor:0;
+      }
+    }
+    const direction=unit(x,y);
+    nav.move(cell,direction.x,direction.y,Math.min(cellSpeed(game,cell),Math.max(8,Math.hypot(x,y))/dt),dt);
+  }
+  game.guided=game.allies.filter(c=>!c.dead&&c!==player&&c.guided&&supplyActive(c)).length;
 }

@@ -1,4 +1,4 @@
-import { CELLS, GERMS } from './config.js';
+import { CELLS, GERMS, RULES } from './config.js';
 import { STAGES } from './stages.js';
 import { Game } from './game.js';
 import { Renderer, paintTitle } from './renderer.js';
@@ -7,14 +7,14 @@ import { Input } from './input.js';
 import { TiltSensor } from './sensor.js';
 import { Sound } from './audio.js';
 import { loadSettings, records, saveRecord, saveSettings } from './storage.js';
-import { ability, cellState, lowCapacity, makeCell, startExhaustion } from './cells.js';
+import { ability, lowCapacity, makeCell, startExhaustion } from './cells.js';
 import { spawnGerm } from './pathogens.js';
-import { editSupply, supplyState } from './supply.js';
+import { editSupply, supplyRate, supplyState, tickSupply } from './supply.js';
 import { battleLog } from './metrics.js';
 
 const $=id=>document.getElementById(id);
 const settings=loadSettings(), tilt=new TiltSensor(), sound=new Sound();
-const canvas=$('world'), renderer=new Renderer(canvas);
+const canvas=$('world'), renderer=new Renderer(canvas,$('minimap'));
 const title=$('title'), play=$('play'), pauseDialog=$('pause-dialog'), resultDialog=$('result-dialog');
 const gameField=$('world');
 gameField.tabIndex=-1;
@@ -32,7 +32,11 @@ const input=new Input({
   }
 });
 function str(id,text) {const el=$(id);if(el.textContent!==text) el.textContent=text;}
-function formatTime(t) {return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');}
+function formatTime(t) {
+  if(t===null||t===undefined) return '—';
+  const hundredths=Math.round(t*100);
+  return Math.floor(hundredths/6000)+':'+String(Math.floor(hundredths/100)%60).padStart(2,'0')+'.'+String(hundredths%100).padStart(2,'0');
+}
 function notice(id,message) {str(id,message);$(id).hidden=!message;}
 function resetInput() {input.reset();tilt.reset();}
 window.addEventListener('blur',resetInput);
@@ -50,7 +54,7 @@ const stageButtons=STAGES.map((stage,i)=>{
   const b=document.createElement('button');
   b.type='button';b.className='stage-option';
   b.innerHTML='<canvas width="66" height="66" aria-hidden="true"></canvas><span><small>STAGE 0'+(i+1)+'</small><strong>'+stage.name+'</strong></span>';
-  drawPortrait(b.querySelector('canvas'),i===0?'normal':'virus',true);
+  drawPortrait(b.querySelector('canvas'),'normal',true);
   b.onclick=()=>{settings.stage=i;saveSettings(settings);refreshTitle();};
   $('stage-options').append(b);
   return b;
@@ -83,7 +87,7 @@ function refreshSettings() {
   }
   $('start').disabled=loading;$('recenter').disabled=settings.mode!=='tilt'||loading;
   $('resume').disabled=loading;
-  document.querySelectorAll('[data-home],#retry,#next-stage').forEach(b=>b.disabled=loading);
+  document.querySelectorAll('[data-home],#retry').forEach(b=>b.disabled=loading);
   str('title-controls-hint',settings.mode==='buttons'
     ?'方向ボタン / 矢印キー・WASD　｜　交代 / Space'
     :'自然に持った姿勢で開始してください。');
@@ -97,7 +101,7 @@ function refreshTitle() {
   stageButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===settings.stage)));
   const stage=STAGES[settings.stage], best=records()[stage.id];
   str('stage-hint',stage.hint);
-  str('best',best?'最高評価 '+best.grade+'　'+formatTime(best.time):'');
+  str('best',best?'ベスト '+formatTime(best.time):'');
   refreshSettings();
 }
 async function enableTilt(status) {
@@ -133,12 +137,13 @@ function begin(index) {
   settings.stage=index;saveSettings(settings);
   speed=1;
   if(debugEnabled) $('debug-speed').value='1';
-  game=new Game(index,{sound:type=>sound.play(type)});
+  game=new Game(0,{sound:type=>sound.play(type),...(debugEnabled?debugValues:{})});
+  if(debugEnabled) game.debugLayers={...debugLayers};
   drawSupplyItems();
   $('supply-details').open=false;
   if(debugEnabled) refreshDebugSupply();
   state='play';accumulator=0;hudAt=0;portraitKey='';resetInput();
-  str('stage-number','STAGE 0'+(index+1));str('game-stage',game.stage.name);
+  str('game-stage',game.stage.name);
   showPlay();refreshSettings();updateHUD();renderer.paint(game);
 }
 async function launch(index,status) {
@@ -173,115 +178,77 @@ function swap() {
 }
 function drawSupplyItems() {
   $('supply-types').replaceChildren(...game.supply.map(stream=>{
-    const item=document.createElement('span');item.dataset.type=stream.type;
-    return item;
+    const item=document.createElement('span');item.dataset.type=stream.type;return item;
   }));
 }
 function updateSupplyHUD() {
-  const active=[];
-  for (const item of $('supply-types').children) {
+  $('supply-details').hidden=game.phase!=='fight';
+  let flowing=0;
+  for(const item of $('supply-types').children) {
     const stream=game.supply.find(s=>s.type===item.dataset.type);
-    const state=supplyState(game,stream), name=CELLS[stream.type].name;
-    if (state==='active'||state==='full') active.push(name);
-    const status={waiting:'参戦まで '+Math.ceil(stream.start-game.time)+'秒',full:'上限待ち',active:'供給中',ended:'供給終了'};
-    const label=name+'　'+status[state];
-    if(item.textContent!==label) item.textContent=label;
-    item.dataset.state=state;
+    const state=supplyState(game,stream),name=game.defs[stream.type].name,rate=supplyRate(game,stream);
+    if(state==='active') flowing++;
+    const fight=game.fightAt===null?0:game.time-game.fightAt;
+    const ending=Math.max(0,Math.ceil(stream.curve[0][0]-fight));
+    const status=state==='waiting'?'あと'+ending+'秒':state==='full'?'上限待ち':rate+'体/秒';
+    item.textContent=name+'　'+status;item.dataset.state=state;
   }
-  str('supply-summary',active.length?'継続供給 '+active[0]+(active.length>1?' ほか'+(active.length-1)+'種':''):'援軍の供給状況');
-}
-function updateObjectiveHUD() {
-  const data=game.objective, bar=$('goal-progress');
-  bar.closest('.objective').classList.toggle('viral',!game.stage.wound);
-  if(game.stage.wound) {
-    const wound=game.stage.wound;
-    const wait=Math.max(0,Math.ceil(wound.plateletStart+wound.plateletTravel-game.time));
-    const state=data.sealed?'傷口を封鎖':wait?'血小板到着まで '+wait+'秒':
-      data.deep||data.mouth>wound.sealLimit?'細菌を押し返すと封鎖が進行':'血小板が傷口を封鎖中';
-    str('health-label','深部防衛');
-    str('goal-title',state);
-    str('goal-detail','傷口 '+data.mouth+'体（'+wound.sealLimit+'体以下） ・ 深部 '+data.deep+'体 ・ 封鎖 '+Math.floor(data.seal*100)+'%');
-    bar.value=data.seal*100;
-    bar.setAttribute('aria-label','傷口の封鎖率');
-  } else {
-    const rules=game.stage.tissueRules;
-    const alarm=data.critical>0;
-    str('health-label','組織健全度');
-    str('goal-title',alarm?'組織が危機｜持ち直すまで '+Math.ceil(rules.criticalTime-data.critical)+'秒':
-      game.time<18?'遊離ウイルスを回収し、NK細胞を待つ':'感染細胞を排除すると、周囲の安全な組織が再生');
-    str('goal-detail','感染 '+game.infected+' ・ 遊離 '+game.germs.length+' ・ 再生中 '+data.repairing+' ・ 再生済 '+data.restored);
-    bar.value=data.critical/rules.criticalTime*100;
-    bar.setAttribute('aria-label','組織の危機進行度');
-  }
+  str('supply-summary','継続援軍 · 供給中 '+flowing+'種');
 }
 function updateHUD() {
-  const active=game.player, def=CELLS[active.type];
+  const active=game.player, def=game.defs[active.type], fighting=game.phase==='fight';
+  str('stage-number',fighting?'反撃':'逃走');
   str('clock',formatTime(game.time));str('health',Math.ceil(game.health)+'%');
-  $('health').title='炎症 '+Math.round(game.inflammation)+'%';
-  str('germs',String(game.remaining));
-  str('front-area',(game.front.area*100).toFixed(1)+'%');
-  const next=game.nextSupply;
-  const remainingStreams=game.supply.some(s=>s.end===undefined||game.time<s.end);
-  str('next-wave',next?'あと'+Math.max(0,Math.ceil(next.next-game.time))+'秒':remainingStreams?'空き待ち':'終了');
-  updateSupplyHUD();updateObjectiveHUD();
-  const waiting=!game.remaining && game.incursions.length;
-  notice('incursion',!game.stage.wound&&waiting?'次の感染波まで '+Math.ceil(game.incursions[0][0]-game.time)+'秒':'');
-  const arrival=game.arrivalUntil>game.time;
-  $('arrival').hidden=!arrival;
-  if(arrival) str('arrival','援軍到着　'+game.arrivalNames.join('・'));
+  str('germs',String(game.remaining));str('front-area',(game.front.area*100).toFixed(1)+'%');
+  str('phase-metric',fighting?'誘導中':'救援まで');
+  str('next-wave',fighting?game.guided+'体':game.phase==='handoff'?'到着':Math.ceil(game.rescueRemaining/10)*10+'px');
+  str('goal-title',fighting?(game.remaining<=12?'残存細菌を捜索':'仲間を率いて細菌を駆逐'):
+    game.phase==='handoff'?'好中球と交代して反撃':'赤血球で下の救援地点へ');
+  str('goal-detail',fighting?'反撃 '+formatTime(game.time-game.fightAt)+(game.remaining<=12?' · ミニマップの点を追う':' · 仲間に近づくと自動で誘導'):
+    game.phase==='handoff'?'好中球に近づき、交代を押す':'接触を避けて下へ進む · 上方向へも移動可能');
+  updateSupplyHUD();
+  notice('arrival',game.messageUntil>game.time?game.message:'');
   $('sensor-warning').hidden=settings.mode!=='tilt'||Boolean(tilt.fresh());
-  const exhausted=cellState(active)==='exhausted', low=lowCapacity(active);
-  str('active-cell',def.name);
-  str('ability',exhausted?'貪食能力限界｜死滅まで '+Math.ceil(active.exhaustedUntil-game.time)+'秒':ability(active,game.stage));
+  const exhausted=active.exhaustedUntil!==null,low=lowCapacity(active);
+  str('active-cell',def.name);str('ability',ability(active,game));
   $('ability').classList.toggle('exhausted',exhausted);
   $('exhaustion-warning').hidden=!exhausted;
   const gauge=$('capacity');gauge.hidden=def.capacity===undefined;
-  if (def.capacity!==undefined) {gauge.max=def.capacity;gauge.value=active.capacity;}
+  if(def.capacity!==undefined) {gauge.max=def.capacity;gauge.value=active.capacity;}
   gauge.classList.toggle('low',low);
-  str('hp-text','体力 '+Math.ceil(active.hp)+' / '+def.hp);
-  $('hp').max=def.hp;$('hp').value=active.hp;
-  const tired=low||active.hp<25, key=active.type+':'+tired+':'+exhausted;
+  str('hp-text','体力 '+Math.ceil(active.hp)+' / '+def.hp);$('hp').max=def.hp;$('hp').value=active.hp;
+  const tired=active.type==='red'||low||active.hp<25;
+  const key=active.type+':'+tired+':'+exhausted;
   if(key!==portraitKey) {drawPortrait($('portrait'),active.type,false,{tired,exhausted});portraitKey=key;}
-  const candidate=game.nearest, ready=Boolean(candidate&&game.canSwap);
-  $('swap').disabled=!ready;
-  $('swap-info').classList.toggle('ready',ready);
-  const risky=candidate&&cellState(candidate)==='exhausted';
-  $('swap-info').classList.toggle('risky',Boolean(risky));
-  if(candidate) {
-    const d=CELLS[candidate.type];
-    str('swap-info',(ready?'交代可能　':'交代準備中　')+d.name+'　体力 '+Math.ceil(candidate.hp)+' / '+d.hp+
-      '　'+(risky?'消耗・死滅まで '+Math.ceil(candidate.exhaustedUntil-game.time)+'秒':ability(candidate,game.stage)));
-  } else str('swap-info',active.dead&&game.stage.wound?'操作できる援軍を待っています':
-    game.replacementUntil>game.time?'次の免疫細胞を操作中':'味方に近づくと交代できます');
-  if(debugEnabled) {
-    str('debug-stats','FPS '+Math.round(fps)+' / 更新 '+processing.toFixed(2)+'ms / 味方 '+game.alive+
-      ' / 病原体 '+game.remaining+' / 死細胞 '+game.corpses.length+' / 炎症 '+Math.round(game.inflammation)+'%');
-    updateDebugMetrics();
-  }
+  const candidate=game.nearest,ready=Boolean(candidate&&game.canSwap);
+  $('swap').disabled=!ready;$('swap-info').classList.toggle('ready',ready);
+  $('swap-info').classList.toggle('risky',Boolean(candidate&&candidate.exhaustedUntil!==null));
+  str('swap-info',candidate?game.defs[candidate.type].name+'へ交代 · '+ability(candidate,game):
+    fighting?'貪食中も近くの味方へ交代できます':'救援地点で好中球に合流');
+  if(debugEnabled) updateDebugMetrics();
 }
 function end() {
   state='result';winSince=nowSeconds();resetInput();
-  const won=game.result==='win', health=Math.ceil(game.health);
-  const score=game.score;
-  const grade=won?(score>=78?'S':score>=52?'A':score>=25?'B':'C'):'—';
-  if(won&&!debugEnabled) saveRecord(game.stage.id,{grade,score,time:game.time,scoring:3});
-  notice('result-status','');
-  str('result-stage','STAGE 0'+(game.index+1)+'　'+game.stage.name);
-  str('result-label',won?'ステージクリア！':'ゲームオーバー');
-  const reason=won?(game.stage.wound?'血小板が傷口を塞ぎ、細菌の侵入を止めました。':'遊離ウイルスと感染細胞を排除しました。'):
-    game.result==='deep'?'細菌が真皮深部へ広がり、防衛ラインが崩れました。':
-      game.result==='cell'?'操作中の免疫細胞が力尽きました。':'感染による組織の機能低下が続きました。';
-  str('reason',reason);
+  const won=game.result==='win', data=game.metrics.totals, peak=game.metrics.peak;
+  if(won&&!debugEnabled) saveRecord(game.stage.id,{time:game.time});
+  str('result-stage','皮膚の傷 · タイムアタック');
+  str('result-label',won?'全域を奪還！':'ゲームオーバー');
+  const reason={win:'最後の細菌を排除しました。','escape-loss':'赤血球の体力がなくなりました。',
+    'leader-loss':'操作中の免疫細胞が死滅しました。',tissue:'組織健全度が尽きました。'};
+  str('reason',reason[game.result]);notice('result-status','');
   $('results').replaceChildren();
-  const entries=[['経過時間',formatTime(game.time)],[game.stage.wound?'最終深部防衛':'最終組織健全度',health+'%'],['排除した病原体',game.kills+'体'],
-    ['交代回数',game.swaps+'回'],['味方の生存数',game.alive+'体'],['残った死細胞',game.corpses.length+'体'],
-    ['炎症',Math.round(game.inflammation)+'%'],['総合評価',won?grade+'（'+score+'点）':grade]];
-  if(!game.stage.wound) entries.splice(2,0,['再生した組織',game.objective.restored+'区画']);
-  for(const [title,value] of entries) {
-    const dt=document.createElement('dt'), dd=document.createElement('dd');
-    dt.textContent=title;dd.textContent=value;$('results').append(dt,dd);
+  const entries=[[won?'総クリアタイム':'経過時間',formatTime(game.time)],['ベストタイム',formatTime(records()[game.stage.id]?.time)],
+    ['逃走時間',formatTime(game.escapeAt??(game.phase==='escape'?game.time:null))],
+    ['救援での交代待ち',formatTime(game.escapeAt===null?null:(game.fightAt??game.time)-game.escapeAt)],
+    ['反撃時間',formatTime(game.fightAt===null?null:game.time-game.fightAt)],
+    ['反撃開始時の細菌',game.fightCount===null?'—':game.fightCount+'体'],['最大細菌数',peak.bacteria+'体'],
+    ['累積排除',data.playerCleared+data.aiCleared+'体'],['直接／味方の排除',data.playerCleared+'／'+data.aiCleared+'体'],
+    ['免疫細胞の交代',game.swaps+'回'],['最大誘導数',peak.guided+'体'],
+    ['最大感染領域',peak.areaPct.toFixed(1)+'%'],['最終組織健全度',game.health.toFixed(1)+'%']];
+  for(const [label,value] of entries) {
+    const term=document.createElement('dt'), result=document.createElement('dd');
+    term.textContent=label;result.textContent=value;$('results').append(term,result);
   }
-  $('next-stage').hidden=!won||game.index+1>=STAGES.length;
   resultDialog.showModal();$('retry').focus();
 }
 function buildBook() {
@@ -294,85 +261,113 @@ function buildBook() {
     drawPortrait(picture,type,!CELLS[type]);
     const content=document.createElement('div'), name=document.createElement('h3');
     name.textContent=def.name;content.append(name);
-    for(const [label,value] of [['生体内',def.bio],['ゲーム内',def.role],['得意',def.strong],['苦手',def.weak]]) {
+    for(const [label,value] of [['生体内',def.bio],['ゲーム内',def.role]]) {
       const line=document.createElement('p'), term=document.createElement('strong');
       term.textContent=label+'　';line.append(term,value);content.append(line);
     }
     card.append(picture,content);group.append(card);
   }
 }
+const debugValues={seed:RULES.seed,rules:{},defs:{}};
+const debugLayers={signal:false,infection:true,paths:false};
+const ruleFields={
+  initial:['初期細菌数',1,215,1],division:['分裂間隔',1,60,.5],divisionJitter:['分裂のばらつき',0,25,.5],
+  bacteriaSpeed:['通常移動',1,130,1],chaseSpeed:['追跡移動',1,130,1],pursueShare:['追跡割合',0,1,.01],
+  spreadSpeed:['拡散移動',1,130,1],localCap:['局所上限',1,30,1],bacteriaLimit:['総細菌上限',1,350,1],
+  guideIn:['誘導範囲',10,180,1],guideOut:['解除距離',20,280,1],neutExhaustionTime:['消耗寿命',1,120,1]
+};
 function refreshDebugSupply() {
-  const select=$('debug-supply-type');
-  select.replaceChildren(...game.supply.map(s=>new Option(CELLS[s.type].name,s.type)));
-  readDebugSupply();
+  const select=$('debug-cell');
+  for(const control of $('debug-rules').elements) if(control.name) control.value=
+    control.name==='seed'?game.seed:game.rules[control.name];
+  select.onchange=readDebugCell;
+  readDebugCell();
 }
-function readDebugSupply() {
-  const stream=game.supply.find(s=>s.type===$('debug-supply-type').value);
-  for(const key of ['start','interval','count','cap']) $('supply-'+key).value=stream[key];
+function readDebugCell() {
+  const type=$('debug-cell').value,def=game.defs[type],stream=game.supply.find(s=>s.type===type);
+  $('unit-speed').value=def.speed;
+  $('unit-capacity').value=def.capacity??0;$('unit-capacity').disabled=def.capacity===undefined;
+  $('unit-meal').value=def.mealTime??0;$('unit-meal').disabled=def.mealTime===undefined;
+  for(const [id,value] of [['unit-start',stream.curve[0][0]],['unit-rate',stream.curve[0][1]],['unit-cap',stream.cap]]) $(id).value=value;
 }
 function updateDebugMetrics() {
-  const snapshot=game.metrics.current(game), latest=game.metrics.records.at(-1);
-  const rates=latest?.rates, rate=key=>rates?rates[key].toFixed(2):'—';
-  const types=Object.entries(snapshot.byType);
-  str('debug-rates','貪食供給/秒　理論 '+snapshot.nominal.toFixed(2)+'　上限考慮 '+snapshot.available.toFixed(2)+
-    '　実測 '+rate('capacity')+'\n排除 '+rate('elimination')+'/秒　細菌分裂 '+rate('bacteriaBirths')+
-    '/秒\n感染細胞 発生 '+rate('infections')+'/秒　排除 '+rate('infectedClear')+'/秒\n病原体純増減 '+rate('net')+
-    '/秒　前線 '+rate('front')+'px/秒\n残り貪食 '+snapshot.capacity+'　戦闘・支援可 '+snapshot.ready+
-    '　消耗 '+snapshot.exhausted+'\nAI排除 '+snapshot.aiCleared+'　プレイヤー排除 '+snapshot.playerCleared+
-    '\n'+types.map(([type,t])=>CELLS[type].name+' 生存'+t.alive+'／死滅'+t.died).join('　'));
-}
-function exportMetrics(event) {
-  const link=event.currentTarget;
-  const json=JSON.stringify(battleLog(game),null,2);
-  const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
-  link.href=url;link.download='immune-frontline-'+game.stage.id+'.json';
-  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const b=game.metrics.current(game),rates=game.metrics.records.at(-1)?.rates;
+  const f=value=>(value??0).toFixed(2);
+  str('debug-stats','FPS '+Math.round(fps)+' · 更新 '+processing.toFixed(2)+'ms · シード '+game.seed);
+  str('debug-rates','細菌 '+b.bacteria+' · 密度 '+b.density+' · 反撃開始時 '+(game.fightCount??'—')+
+    '\n分裂 '+f(rates?.division)+'/秒 · 排除 '+f(rates?.clear)+'/秒  ·  累積分裂 '+b.bacteriaBorn+
+    '\n貪食供給（名目／実測） '+f(b.nominal)+'／'+f(rates?.capacity)+'/秒 · 累積 '+b.capacitySupplied+
+    '\n戦闘可能 '+b.ready+' · 消耗 '+b.exhausted+' · 残り貪食 '+b.capacity+' · 未使用死 '+b.unusedDeaths+
+    '\n誘導 '+b.guided+' · 貪食中 '+game.allies.filter(c=>c.meal).length+
+    ' · 死細胞 '+game.corpses.length+' · 炎症 '+game.inflammation.toFixed(2)+'%');
 }
 function debugPanel() {
   const panel=$('debug');
-  panel.innerHTML='<details><summary>開発用デバッグ</summary><p id="debug-stats"></p>'+
-    '<div><select id="debug-cell" aria-label="免疫細胞"></select><button id="spawn-cell">味方出現</button></div>'+
-    '<div><select id="debug-germ" aria-label="病原体"></select><button id="spawn-germ">病原体出現</button></div>'+
-    '<div><button id="debug-wave">次の援軍</button><button id="exhaust">消耗させる</button></div>'+
+  panel.innerHTML='<details><summary>開発用デバッグ</summary><p id="debug-stats"></p><pre id="debug-rates"></pre>'+
     '<label>速度 <select id="debug-speed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>'+
-    '<button id="debug-reset">リセット</button>'+
-    '<details><summary>援軍設定・戦況ログ</summary><pre id="debug-rates"></pre>'+
-    '<form id="debug-supply-form"><fieldset><legend>供給設定</legend>'+
-    '<select id="debug-supply-type" aria-label="供給する細胞"></select><div class="debug-grid">'+
-    '<label>開始秒 <input id="supply-start" type="number" min="0" max="600" required></label>'+
-    '<label>間隔秒 <input id="supply-interval" type="number" min="1" max="120" step="0.1" required></label>'+
-    '<label>供給数 <input id="supply-count" type="number" min="1" max="12" required></label>'+
-    '<label>上限 <input id="supply-cap" type="number" min="1" max="24" required></label>'+
-    '</div><button>設定を反映</button></fieldset></form>'+
-    '<a id="debug-export" href="#" download>戦況ログをJSONで保存</a></details></details>';
-  for(const [id,items] of [['debug-cell',CELLS],['debug-germ',GERMS]]) {
+    '<button id="debug-reset">リセット</button><button id="debug-phase">即時に反撃へ</button>'+
+    '<div><select id="debug-cell" aria-label="免疫細胞"></select><button id="spawn-cell">味方出現</button><button id="debug-wave">次の援軍</button></div>'+
+    '<div><select id="debug-germ" aria-label="細菌"></select><button id="spawn-germ">細菌出現</button><button id="exhaust">消耗</button></div>'+
+    '<details><summary>調整設定</summary><div class="debug-settings">'+
+    '<form id="debug-rules"><fieldset><legend>次のランから</legend><label>シード <input type="number" min="0" max="4294967295" name="seed" required></label><div class="debug-grid">'+
+    Object.entries(ruleFields).map(([key,[label,min,max,step]])=>'<label>'+label+' <input type="number" name="'+key+'" min="'+min+'" max="'+max+'" step="'+step+'" required></label>').join('')+
+    '</div><button>設定して再開</button></fieldset></form>'+
+    '<form id="debug-unit"><fieldset><legend>選択細胞の設定</legend><div class="debug-grid">'+
+    [['start','開始秒',0,240,1],['rate','体/秒',0,12,.1],['cap','活動上限',1,60,1],
+      ['speed','速度',5,180,1],['capacity','貪食容量',1,80,1],['meal','処理秒',.1,9,.05]].map(([key,label,min,max,step])=>
+        '<label>'+label+' <input id="unit-'+key+'" type="number" min="'+min+'" max="'+max+'" step="'+step+'" required></label>').join('')+
+    '</div><button>細胞設定を反映</button></fieldset></form></div></details>'+
+    '<label><input type="checkbox" data-layer="signal">誘引</label><label><input type="checkbox" data-layer="infection" checked>感染</label>'+
+    '<label><input type="checkbox" data-layer="paths">経路</label><br><a id="debug-export" href="#" download>戦況ログ JSON</a></details>';
+  for(const [id,items] of [['debug-cell',Object.fromEntries(Object.entries(CELLS).filter(([k])=>k!=='red'))],['debug-germ',GERMS]]) {
     for(const [key,item] of Object.entries(items)) $(id).add(new Option(item.name,key));
   }
-  const near=()=>({x:game.player.x+19,y:game.player.y+6});
-  $('spawn-cell').onclick=()=>{const p=near();makeCell(game,$('debug-cell').value,p.x,p.y,true);updateHUD();};
-  $('spawn-germ').onclick=()=>{const p=near();spawnGerm(game,$('debug-germ').value,p.x,p.y);updateHUD();};
-  $('debug-wave').onclick=()=>{game.unleashWave();updateHUD();};
-  $('exhaust').onclick=()=>{
-    if(game.player.capacity!==undefined) game.player.capacity=0;
-    if(game.player.type==='neut') startExhaustion(game,game.player);
-    else game.player.hp=Math.min(game.player.hp,Math.ceil(CELLS[game.player.type].hp*.24));
+  $('debug-rules').onsubmit=e=>{
+    e.preventDefault();
+    const values=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,Number(v)]));
+    debugValues.seed=values.seed;delete values.seed;values.guideOut=Math.max(values.guideOut,values.guideIn+1);
+    debugValues.rules=values;begin(0);
+  };
+  $('debug-unit').onsubmit=e=>{
+    e.preventDefault();
+    const type=$('debug-cell').value,def=game.defs[type], read=key=>$('unit-'+key).valueAsNumber;
+    def.speed=read('speed');
+    if(def.capacity!==undefined) {
+      const previous=def.capacity;def.capacity=read('capacity');def.mealTime=read('meal');
+      for(const cell of game.allies) if(cell.type===type&&cell.exhaustedUntil===null) {
+        cell.capacity=Math.max(0,def.capacity-(previous-cell.capacity));startExhaustion(game,cell);
+      }
+    }
+    editSupply(game,game.supply.find(s=>s.type===type),{start:read('start'),rate:read('rate'),cap:read('cap')});
     updateHUD();
   };
-  $('debug-speed').onchange=e=>speed=Number(e.target.value);
-  $('debug-reset').onclick=()=>begin(game.index);
-  $('debug-supply-type').onchange=readDebugSupply;
-  $('debug-supply-form').onsubmit=event=>{
-    event.preventDefault();
-    const stream=game.supply.find(s=>s.type===$('debug-supply-type').value);
-    const settings=Object.fromEntries(['start','interval','count','cap'].map(k=>[k,$('supply-'+k).valueAsNumber]));
-    editSupply(game,stream,settings);updateHUD();
+  panel.querySelectorAll('[data-layer]').forEach(b=>b.onchange=()=>{
+    debugLayers[b.dataset.layer]=b.checked;game.debugLayers[b.dataset.layer]=b.checked;
+  });
+  $('debug-export').onclick=event=>{
+    const a=event.currentTarget,url=URL.createObjectURL(new Blob([JSON.stringify(battleLog(game),null,2)],{type:'application/json'}));
+    a.href=url;a.download='immune-frontline-relay.json';setTimeout(()=>URL.revokeObjectURL(url),30000);
   };
-  $('debug-export').onclick=exportMetrics;
+  $('debug-reset').onclick=()=>begin(0);
+  $('debug-speed').onchange=e=>speed=Number(e.target.value);
+  $('debug-wave').onclick=()=>tickSupply(game,game.supply.find(s=>s.type===$('debug-cell').value));
+  $('spawn-cell').onclick=()=>makeCell(game,$('debug-cell').value,game.player.x+25,game.player.y);
+  $('spawn-germ').onclick=()=>spawnGerm(game,$('debug-germ').value,game.player.x+24,game.player.y-19);
+  $('exhaust').onclick=()=>{
+    if(game.player.type==='neut') {game.player.capacity=0;startExhaustion(game,game.player);}
+  };
+  $('debug-phase').onclick=()=>{
+    if(game.phase==='fight') return;
+    if(game.phase==='escape') {
+      Object.assign(game.red,game.nav.open(game.stage.rescue));
+      game.tick(1/60);
+    }
+    game.swap();updateHUD();
+  };
 }
-$('start').onclick=()=>launch(settings.stage,'title-status');
+$('start').onclick=()=>launch(0,'title-status');
 $('pause').onclick=pause;$('resume').onclick=resume;$('swap').onclick=swap;
 $('retry').onclick=()=>launch(game.index,'result-status');
-$('next-stage').onclick=()=>launch(game.index+1,'result-status');
 $('recenter').onclick=async()=>{
   if(settings.mode!=='tilt'||loading) return;
   if(!tilt.recenter()) {await enableTilt('pause-status');return;}

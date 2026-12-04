@@ -1,118 +1,76 @@
-import { GERMS, RULES } from './config.js';
-import { distance, move, nearPoint, unit, visible } from './geometry.js';
-import { agedCorpse } from './cells.js';
-const interval = game => (RULES.splitMin+game.random()*(RULES.splitMax-RULES.splitMin))*(game.stage.splitScale??1);
-export function infect(game,tissue,antigen=game.stage.antigen) {
-  if (!tissue || tissue.infected || tissue.dead) return false;
-  tissue.infected=true; tissue.hp=55; tissue.antigen=antigen;
-  tissue.produce=game.time+RULES.virusProduction+game.random()*3;
-  game.fx('infect',tissue);
-  return true;
+import { GERMS,WORLD } from './config.js';
+import { distance,unit } from './geometry.js';
+const interval=game=>Math.max(.5,game.rules.division+(game.random()*2-1)*game.rules.divisionJitter);
+export function spawnGerm(game,type,x,y) {
+  if(!GERMS[type]||game.germs.length>=game.rules.bacteriaLimit) return null;
+  const pos=game.nav.open({x,y}), roll=game.random(), rules=game.rules;
+  const behavior=roll<rules.pursueShare?'pursue':roll<rules.pursueShare+rules.colonyShare?'seed':
+    roll<rules.pursueShare+rules.colonyShare+rules.spreadShare?'spread':'wound';
+  const germ={...pos,id:game.id++,type,r:GERMS[type].r,navR:WORLD.clearance,behavior,born:game.time,
+    split:game.time+interval(game),angle:game.random()*Math.PI*2,planAt:0,shield:false,dead:false};
+  germ.home={...pos};
+  const available=game.stage.colonies.filter(p=>p.y>pos.y+130&&p.y<pos.y+990);
+  germ.colony=available[germ.id%available.length];
+  game.germs.push(germ);
+  return germ;
 }
-export function spawnGerm(game,type,x,y,antigen=game.stage.antigen) {
-  if (type==='infected') {
-    const candidates=game.tissue.filter(t=>!t.infected&&!t.dead);
-    candidates.sort((a,b)=>distance(a,{x,y})-distance(b,{x,y}));
-    return infect(game,candidates[0],antigen);
-  }
-  const germs=game.germs.filter(g=>!g.dead && (g.type==='virus')===(type==='virus'));
-  if (germs.length >= (type==='virus'?RULES.virusLimit:RULES.bacteriaLimit)) return null;
-  const r=GERMS[type].r, pos=nearPoint(game.tissue,x,y,r,game.random);
-  const g={...pos,r,id:game.id++,type,antigen,born:game.time,split:game.time+interval(game),
-    heading:game.random()*Math.PI*2, shift:game.time, shield:false, neutralUntil:0, dead:false };
-  g.invasive=Boolean(game.stage.wound&&type==='normal'&&game.random()<game.stage.wound.advanceShare);
-  game.germs.push(g);
-  return g;
-}
-export function killGerm(game,germ,byPlayer,cellType) {
-  if (germ.dead) return;
-  germ.dead=true; game.kills++;
-  game.metrics.eliminate(germ.type,byPlayer,cellType);
+export function killGerm(game,germ,byPlayer) {
+  if(germ.dead) return;
+  germ.dead=true;
+  game.metrics.totals[byPlayer?'playerCleared':'aiCleared']++;
   game.fx('pop',germ);
 }
-function bacterialDirection(game,germ) {
-  const wound=game.stage.wound;
-  if (germ.invasive&&(germ.headStart||game.time-germ.born>=wound.advanceAge)&&germ.y<wound.deepY+52) {
-    if(!germ.route?.length&&!(germ.replanAt>game.time)) {
-      germ.replanAt=game.time+1;
-      germ.route=game.nav.route(germ,{x:wound.x+(germ.id%3-1)*8,y:wound.deepY+48},germ.r);
-    }
-    const path=germ.route;
-    if(path?.length) {
-      while(path.length&&distance(germ,path[0])<1.5) path.shift();
-      for(let i=Math.min(path.length-1,5);i>0;i--) {
-        if(visible(game.tissue,germ,path[i],germ.r)) {path.splice(0,i);break;}
-      }
-      if(path.length) return unit(path[0].x-germ.x,path[0].y-germ.y);
-    }
+function destination(game,germ) {
+  const rules=game.rules;
+  if(game.phase!=='fight'&&germ.behavior==='pursue'&&distance(germ,game.red)<rules.chaseRange) {
+    return game.nav.toward(germ,{x:game.red.x+((germ.id%5)-2)*9,y:game.red.y-3},germ.navR);
   }
-  return {x:Math.cos(germ.heading),y:Math.sin(germ.heading)};
+  if(germ.behavior==='seed'&&germ.colony) {
+    if(distance(germ,germ.colony)>42) return game.nav.toward(germ,germ.colony,germ.navR);
+    germ.home=germ.colony;germ.colony=null;
+  }
+  if(germ.behavior==='wound'||germ.behavior==='seed') {
+    if(distance(germ,germ.home)>34) return game.nav.toward(germ,germ.home,germ.navR);
+  }
+  const heading=germ.behavior==='spread'?.55*Math.PI+(game.random()-.5)*2.6:germ.angle+(game.random()-.5)*4;
+  germ.angle=heading;
+  return {x:germ.x+Math.cos(heading)*26,y:germ.y+Math.sin(heading)*26};
 }
 export function tickPathogens(game,dt) {
-  let bacteria=game.germs.filter(g=>g.type!=='virus'&&!g.dead).length;
-  for (const g of [...game.germs]) {
-    if (g.dead || g.caught) continue;
-    if (g.type==='virus') {
-      if (g.neutralUntil) {
-        if (game.time>=g.neutralUntil) killGerm(game,g,g.neutralizedByPlayer,'plasma');
-        continue;
-      }
-      const canInfect=game.time-g.born>=RULES.virusIncubation;
-      if (g.shift<=game.time) {
-        const options=game.tissue.filter(t=>!t.infected&&!t.dead);
-        options.sort((a,b)=>distance(a,g)-distance(b,g));
-        g.target=options[0];
-        g.shift=game.time+.7;
-        g.heading+=game.random()-.5;
-      }
-      const target=g.target;
-      if (canInfect && target && distance(g,target)<=target.r+g.r+2 &&
-          infect(game,target,g.antigen)) {
-        g.dead=true;
-        game.metrics.totals.newInfections++;
-        continue;
-      }
-      const d=canInfect && target ? unit(target.x-g.x,target.y-g.y)
-        : {x:Math.cos(g.heading),y:Math.sin(g.heading)};
-      move(game.tissue,g,d.x,d.y,RULES.virusSpeed,dt);
-      if (!g.moving) g.heading+=.3;
-      continue;
+  const {rules,nav,germSpace}=game;
+  const count=game.germs.length;
+  for(let i=0;i<count;i++) {
+    const germ=game.germs[i];
+    if(germ.dead||germ.caught) continue;
+    if(game.time>=germ.planAt) {
+      germ.goal=destination(game,germ);
+      germ.planAt=game.time+rules.chaseTurn+(germ.id%9)*.022;
     }
-    if (g.shift<=game.time) {
-      const heading=game.stage.wound?Math.PI/2:Math.atan2(g.y-game.stage.source.y,g.x-game.stage.source.x);
-      g.heading=game.random()<.70?heading+(game.random()-.5)*2.9:game.random()*Math.PI*2;
-      g.shift=game.time+.5+game.random()*1.5;
+    if(germ.goal&&distance(germ,germ.goal)>1.5) {
+      const dir=unit(germ.goal.x-germ.x,germ.goal.y-germ.y);
+      const speed=germ.behavior==='pursue'&&game.phase!=='fight'?rules.chaseSpeed:
+        germ.behavior==='seed'||germ.behavior==='spread'?rules.spreadSpeed:rules.bacteriaSpeed;
+      const previous={x:germ.x,y:germ.y};
+      nav.move(germ,dir.x,dir.y,Math.min(speed,distance(germ,germ.goal)/dt),dt);
+      game.metrics.totals.distanceBacteria+=distance(previous,germ);
+      game.metrics.totals.secondsBacteria+=dt;
     }
-    const beforeX=g.x,beforeY=g.y;
-    const speed=g.type==='capsule'?RULES.capsuleSpeed:RULES.bacteriaSpeed;
-    const direction=bacterialDirection(game,g);
-    move(game.tissue,g,direction.x,direction.y,speed,dt);
-    game.metrics.totals.distanceBacteria+=Math.hypot(g.x-beforeX,g.y-beforeY);
-    game.metrics.totals.secondsBacteria+=dt;
-    if (!g.moving) g.shift=game.time;
-    if (game.time>=g.split) {
-      g.split=game.time+interval(game);
-      if (bacteria<RULES.bacteriaLimit) {
-        if (bacteria>=RULES.competitionStart && game.random()<(bacteria-RULES.competitionStart)/RULES.competitionScale) continue;
-        const offset=game.random()*Math.PI*2;
-        const offspring=spawnGerm(game,g.type,g.x+Math.cos(offset)*19,g.y+Math.sin(offset)*19,g.antigen);
-        if (offspring) {
-          offspring.signalAt=g.signalAt;
-          bacteria++; game.metrics.totals.bacteriaBorn++; game.fx('split',g);
-        }
+    if(game.time+1e-8<germ.split) continue;
+    germ.split=game.time+interval(game);
+    if(game.germs.length>=rules.bacteriaLimit) continue;
+    let neighbors=0;
+    for(const other of germSpace.near(germ.x,germ.y,rules.densityRadius)) {
+      if(!other.caught&&!other.dead&&distance(other,germ)<=rules.densityRadius) neighbors++;
+    }
+    if(neighbors>=rules.localCap||neighbors>2&&game.random()<(neighbors-2)*rules.localCompetition) continue;
+    const angle=game.random()*Math.PI*2;
+    const child=spawnGerm(game,germ.type,germ.x+Math.cos(angle)*18,germ.y+Math.sin(angle)*18);
+    if(child) {
+      const node=nav.node(child,true);
+      if(node>=0) {
+        game.metrics.totals.bacteriaBorn++;
+        game.fx('split',germ,child);
       }
     }
   }
-  const infected=game.tissue.filter(t=>t.infected);
-  for (const t of infected) {
-    if (t.produce<=game.time) {
-      const angle=game.random()*Math.PI*2;
-      if (spawnGerm(game,'virus',t.x+Math.cos(angle)*(t.r+8),t.y+Math.sin(angle)*(t.r+8),t.antigen)) {
-        game.metrics.totals.virusProduced++;
-      }
-      t.produce=game.time+RULES.virusProduction;
-    }
-  }
-  const aged=game.corpses.filter(c=>agedCorpse(game,c)).length;
-  game.inflammation=Math.min(100,game.inflammation+aged*RULES.corpseInflammation*dt);
 }

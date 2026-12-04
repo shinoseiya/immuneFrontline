@@ -63,11 +63,14 @@ export function drawCell(ctx,type,x,y,r,options={}) {
     ctx.quadraticCurveTo(-r*.74,r*.80,-r*.9,r*.21);
     ctx.bezierCurveTo(-r*1.12,-r*.47,-r*.75,-r*1.03,0,-r*1.14);
   } else {
-    ctx.ellipse(0,0,r*(type==='macro'?1.04:1),r*.94,0,0,TAU);
+    ctx.ellipse(0,0,r*(type==='macro'?1.04:type==='red'?1.07:1),r*(type==='red'?.87:.94),0,0,TAU);
   }
   ctx.closePath();ctx.fillStyle=texture;ctx.fill();ctx.strokeStyle=d.accent;ctx.lineWidth=r*.09;ctx.stroke();
   ellipse(ctx,-r*.37,-r*.55,r*.23,r*.10,'#ffffffa9');
-  if (type==='neut') {
+  if (type==='red') {
+    ellipse(ctx,0,-r*.38,r*.43,r*.22,'#e3677a','#bb516d');
+    ellipse(ctx,0,-r*.46,r*.25,r*.07,'#feb2a8');
+  } else if (type==='neut') {
     [-1,0,1].forEach(i=>circle(ctx,i*r*.23,-r*(i===0?.48:.39),r*.17,d.accent));
   } else if (type==='helper') {
     line(ctx,[[0,-r*.68],[0,-r*.29]],d.accent,r*.13);

@@ -1,41 +1,66 @@
-import { RULES, WORLD } from './config.js';
-
-const size=24, columns=Math.ceil(WORLD.width/size), rows=Math.ceil(WORLD.height/size);
-export function makeFront() {
-  return {size,columns,rows,tiles:new Uint8Array(columns*rows),area:0,reach:0,next:0};
+import { clamp,distance } from './geometry.js';
+export function makeFront(nav) {
+  const size=nav.points.length;
+  return {infection:new Float32Array(size),inflammation:new Float32Array(size),
+    damage:new Float32Array(size),signal:new Float32Array(size),scratch:new Float32Array(size),
+    source:new Float32Array(size),density:new Uint8Array(size),area:0,peakDensity:0,next:0,nextSignal:0};
 }
 export function updateFront(game) {
-  const front=game.front;
-  if (game.time+1e-8<front.next&&!game.result) return;
-  front.next=game.time+RULES.frontUpdate;
-  const {tiles}=front;
-  tiles.fill(0);
-  function mark(object,radius,level) {
-    const row=Math.floor(object.y/size), col=Math.floor(object.x/size);
-    const steps=Math.ceil(radius/size);
-    for(let y=Math.max(0,row-steps);y<=Math.min(rows-1,row+steps);y++) {
-      for(let x=Math.max(0,col-steps);x<=Math.min(columns-1,col+steps);x++) {
-        const dx=x*size+size/2-object.x, dy=Math.min(WORLD.height,y*size+size)-Math.min(size,WORLD.height-y*size)/2-object.y;
-        if(dx*dx+dy*dy<=radius*radius) {
-          const i=y*columns+x;
-          tiles[i]=Math.min(5,tiles[i]+level);
+  const {front,nav,rules}=game;
+  if(game.time+1e-8>=front.next) {
+    const dt=rules.profileInterval;
+    front.next=game.time+dt;
+    front.density.fill(0);
+    for(const g of game.germs) {
+      if(g.dead||g.caught) continue;
+      const center=nav.node(g,true);
+      if(center<0) continue;
+      const c=center%nav.cols,r=Math.floor(center/nav.cols);
+      for(let y=Math.max(0,r-2);y<=Math.min(nav.rows-1,r+2);y++) {
+        for(let x=Math.max(0,c-2);x<=Math.min(nav.cols-1,c+2);x++) {
+          const i=y*nav.cols+x;
+          if(distance(g,nav.points[i])<=26) front.density[i]++;
         }
       }
     }
+    for(const corpse of game.corpses) if(!corpse.dead&&game.time-corpse.born>rules.corpseGrace) {
+      const i=nav.node(corpse,true);if(i>=0) front.inflammation[i]+=dt*.12;
+    }
+    let damaged=0,count=0;
+    front.peakDensity=0;
+    for(let i=0;i<front.infection.length;i++) {
+      const density=front.density[i];
+      const target=density?Math.min(1,.30+.14*density):0;
+      const current=front.infection[i];
+      front.infection[i]=current+(target-current)*(density?.36:.13);
+      front.inflammation[i]=clamp(front.inflammation[i]+dt*(density>=4?.055:-.04),0,1);
+      front.damage[i]=clamp(front.damage[i]+dt*front.inflammation[i]*rules.tissueDamage,0,1);
+      damaged+=front.damage[i];
+      if(front.infection[i]>.15) count++;
+      front.peakDensity=Math.max(front.peakDensity,density);
+    }
+    game.health=clamp(100*(1-4*damaged/front.damage.length),0,100);
+    front.area=count/front.infection.length;
   }
-  for (const g of game.germs) if (!g.dead&&!g.caught&&!g.neutralUntil) {
-    mark(g,g.type==='virus'?RULES.virusFrontRadius:RULES.bacteriaFrontRadius,g.type==='virus'?1:2);
+  if(game.time+1e-8<front.nextSignal) return;
+  front.nextSignal=game.time+rules.signalInterval;
+  front.source.fill(0);
+  for(let i=0;i<front.source.length;i++) {
+    if(!nav.reachable[i]) continue;
+    front.source[i]=front.inflammation[i]*.18+front.density[i]*.55;
   }
-  for (const t of game.tissue) if (t.infected) mark(t,t.r+RULES.infectedFrontPadding,3);
-  let area=0,reach=0;
-  const source=game.stage.source;
-  tiles.forEach((level,i)=>{
-    if(!level) return;
-    const x=i%columns*size,y=Math.floor(i/columns)*size;
-    const height=Math.min(size,WORLD.height-y);
-    area+=size*height;
-    reach=Math.max(reach,Math.hypot(x+size/2-source.x,y+height/2-source.y));
-  });
-  front.area=area/(WORLD.width*WORLD.height);
-  front.reach=reach;
+  for(const cell of game.allies) if(cell.meal&&!cell.dead) {
+    const i=nav.node(cell,true);
+    if(i>=0) front.source[i]+=.28;
+  }
+  const {signal,source,scratch}=front;
+  for(let pass=0;pass<4;pass++) {
+    for(let i=0;i<signal.length;i++) {
+      if(!nav.reachable[i]) continue;
+      let upstream=0;
+      for(const n of nav.links[i]) upstream=Math.max(upstream,signal[n]);
+      scratch[i]=Math.max(source[i],signal[i]*rules.signalDecay,upstream*rules.signalSpread);
+    }
+    signal.set(scratch);
+  }
 }

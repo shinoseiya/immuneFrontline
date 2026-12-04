@@ -31,7 +31,8 @@ export class Input {
     });
     window.addEventListener('keydown',event=>{
       if (event.key==='Escape'&&!event.repeat&&pause()) {event.preventDefault();return;}
-      if (!active()||mode()!=='buttons'||event.altKey||event.ctrlKey||event.metaKey) return;
+      if (!active()||mode()!=='buttons'||event.altKey||event.ctrlKey||event.metaKey||
+          event.target?.closest?.('input,select,textarea,[contenteditable=true]')) return;
       const key=event.key.toLowerCase();
       if (keyMap[key]) {
         this.keys.add(key);this.update();event.preventDefault();
