@@ -2,7 +2,7 @@ export const WORLD = {width:360,height:2700,view:540,grid:12,clearance:10};
 export const RULES = {
   seed:12237, initial:8, entryUntil:13, entryInterval:4, bacteriaLimit:120,
   division:10, divisionJitter:2.5, localCap:5, densityRadius:61, localCompetition:.24,
-  bacteriaSpeed:22, chaseSpeed:113, trackerSpeed:110, trackerCount:3, runnerSpeed:56, colonyDivision:5.5, redCompanions:3, spreadSpeed:29, pursueShare:.16, spreadShare:.20, colonyShare:.09,
+  bacteriaSpeed:22, chaseSpeed:113, trackerSpeed:110, trackerCount:3, runnerSpeed:56, colonyDivision:5.5, redCompanions:3, redCompanionSpeedFactor:.9, spreadSpeed:29, pursueShare:.16, spreadShare:.20, colonyShare:.09,
   chaseRange:170, chaseTurn:1, chaseMemory:2.4, chaseSearchSpeed:84, slowGermSpeed:.48, chaseDamage:11, contactInterval:.78,
   bossPower:100,bossDelay:12,bossCluster:6,bossGatherRadius:126,bossSpawnInterval:4.5,bossPulse:1,bossReach:44,
   contact:6, swapRadius:36, swapCooldown:.24, capsuleCost:2, capsuleMultiplier:1.7,

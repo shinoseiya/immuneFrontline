@@ -1,5 +1,5 @@
 const prefix='immune-frontline:'+self.registration.scope+':';
-const version=prefix+'v16';
+const version=prefix+'v17';
 const shell=[
   './','./index.html','./style.css','./manifest.json','./icons/icon-192.png','./icons/icon-512.png',
   './js/main.js','./js/config.js','./js/game.js','./js/renderer.js','./js/characters.js',

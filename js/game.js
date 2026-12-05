@@ -99,7 +99,8 @@ export class Game {
       if(cell.escapeGate&&distance(cell,cell.escapeGate)<10) cell.escapeGate=null;
       const p=this.nav.toward(cell,cell.escapeGate??rescue,cell.r);
       const dir=unit(p.x-cell.x,p.y-cell.y);
-      this.nav.move(cell,dir.x,dir.y,Math.min(cellSpeed(this,cell),distance(cell,p)/dt),dt);
+      const speed=cellSpeed(this,cell)*this.rules.redCompanionSpeedFactor;
+      this.nav.move(cell,dir.x,dir.y,Math.min(speed,distance(cell,p)/dt),dt);
     }
   }
   indexSpace() {

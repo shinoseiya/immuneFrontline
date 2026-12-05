@@ -14,7 +14,15 @@ test('uncontrolled red cells run and split the bacteria targets',()=>{
   g.tick(1/60);
   const targets=new Set(g.germs.filter(germ=>germ.type==='tracker').map(germ=>germ.targetRed));
   assert.ok(targets.size>1&&[...targets].some(cell=>cell!==g.red));
-  for(let i=0;i<120;i++) g.tick(1/60);
+  const companionSpeed=g.defs.red.speed*g.rules.redCompanionSpeedFactor;
+  assert.ok(companionSpeed<g.defs.red.speed);
+  for(let i=0;i<120;i++) {
+    const before=g.redCells.slice(1).map(({x,y})=>({x,y}));
+    g.tick(1/60);
+    for(const [j,cell] of g.redCells.slice(1).entries()) {
+      assert.ok(distance(before[j],cell)<=companionSpeed/60+1e-6);
+    }
+  }
   assert.equal(g.red.y,initial[0].y);
   assert.ok(g.redCells.slice(1).every((cell,i)=>cell.y>initial[i+1].y+70));
 });
