@@ -212,7 +212,7 @@ function updateHUD() {
   const boss=game.boss&&!game.boss.dead?game.boss:null;
   str('goal-title',fighting?(boss?'傷口のボスを集団で貪食':game.bossAt!==null?'傷口で細菌が集結中':game.remaining<=12?'残存細菌を捜索':'仲間を率いて細菌を駆逐'):
     game.phase==='handoff'?'好中球と交代して反撃':'赤血球で下の救援地点へ');
-  str('goal-detail',boss?'残り貪食力 '+boss.power+' / '+boss.maxPower+' · 好中球・マクロファージを2体以上集める':fighting?'反撃 '+formatTime(game.time-game.fightAt)+(game.remaining<=12?' · ミニマップの点を追う':' · 仲間に近づくと自動で誘導'):
+  str('goal-detail',boss?(boss.engaged?'残り貪食力 '+boss.power+' / '+boss.maxPower:'操作中の好中球・マクロファージで仲間と接近して攻撃開始'):fighting?'反撃 '+formatTime(game.time-game.fightAt)+(game.remaining<=12?' · ミニマップの点を追う':' · 仲間に近づくと自動で誘導'):
     game.phase==='handoff'?'好中球に近づき、交代を押す':'青い通路で細菌を減速 · 操作する赤血球は青い輪');
   updateSupplyHUD();
   notice('arrival',game.messageUntil>game.time?game.message:'');

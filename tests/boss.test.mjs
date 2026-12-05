@@ -78,6 +78,36 @@ test('a boss requires a team and spends exactly 100 combined feeding power',()=>
   assert.equal(g.metrics.totals.charged,100);
 });
 
+test('the boss takes no damage or capacity before the player joins a pulse',()=>{
+  const g=arena(),boss=g.boss;
+  const player=makeCell(g,'neut',g.stage.rescue.x,g.stage.rescue.y);
+  g.player=player;
+  const allies=[makeCell(g,'neut',boss.x,boss.y),makeCell(g,'macro',boss.x+12,boss.y)];
+  for(let i=0;i<3;i++) {attackBoss(g);g.time+=g.rules.bossPulse;}
+  assert.equal(boss.engaged,false);
+  assert.equal(boss.power,100);
+  assert.deepEqual(allies.map(cell=>cell.capacity),[8,20]);
+  assert.equal(g.metrics.totals.charged,0);
+
+  Object.assign(player,{x:boss.x,y:boss.y});
+  g.allAI=true;
+  attackBoss(g);
+  assert.equal(boss.power,100);
+  assert.equal(player.capacity,8);
+
+  g.allAI=false;
+  attackBoss(g);
+  assert.equal(boss.engaged,true);
+  assert.equal(boss.power,94);
+  assert.equal(player.capacity,6);
+  assert.deepEqual(allies.map(cell=>cell.capacity),[6,18]);
+  Object.assign(player,g.stage.rescue);
+  g.time+=g.rules.bossPulse;
+  attackBoss(g);
+  assert.equal(boss.power,90);
+  assert.equal(player.capacity,6);
+});
+
 test('the boss dispatches runners that migrate and divide faster at colonies',()=>{
   const g=arena(),boss=g.boss;
   g.time=boss.nextRunner;

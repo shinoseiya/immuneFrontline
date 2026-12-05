@@ -17,7 +17,7 @@ export function tickBoss(game) {
     game.metrics.totals.bacteriaBorn++;
     game.bossAt=null;
     game.boss=boss;
-    boss.power=rules.bossPower;boss.maxPower=rules.bossPower;
+    boss.power=rules.bossPower;boss.maxPower=rules.bossPower;boss.engaged=false;
     boss.nextPulse=game.time;boss.nextRunner=game.time+2.5;boss.runnerIndex=0;
     game.announce('傷口にボス出現！ 仲間を集めて貪食',5);
     game.fx('arrival',boss);
@@ -42,9 +42,10 @@ export function attackBoss(game) {
   const {rules,nav}=game;
   const team=game.allies.filter(cell=>!cell.dead&&!cell.meal&&cell.capacity>0&&
     distance(cell,boss)<=rules.bossReach&&nav.visible(cell,boss));
-  if(team.length<2) return;
+  const byPlayer=!game.allAI&&team.includes(game.player);
+  if(team.length<2||(!boss.engaged&&!byPlayer)) return;
+  boss.engaged=true;
   boss.nextPulse=game.time+rules.bossPulse;
-  const byPlayer=team.includes(game.player)&&!game.allAI;
   for(const cell of team) {
     const cost=Math.min(2,cell.capacity,boss.power);
     if(!cost) break;
