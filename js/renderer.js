@@ -113,6 +113,13 @@ export class Renderer {
       const p=m?clamp((game.time-m.started)/(m.done-m.started),0,1):0;
       drawGerm(c,g.type,g.x+(holder?holder.x-g.x:0)*p,g.y+(holder?holder.y-g.y:0)*p,g.r*(1-p*.86),
         {angle:g.angle*.35,time:clock,shield:g.shield});
+      if(g.type==='boss') {
+        circle(c,g.x,g.y,game.rules.bossReach,null,'#a855a3a0',1.5);
+        c.fillStyle='#55324d';c.fillRect(g.x-25,g.y-29,50,5);
+        c.fillStyle='#ffbd70';c.fillRect(g.x-25,g.y-29,50*(g.power/g.maxPower),5);
+      } else if(g.settled) {
+        circle(c,g.x,g.y,g.r+4,null,'#925ed68a',1.2);
+      }
       if(game.phase==='escape'&&g.chaseState) {
         c.font='bold 11px sans-serif';c.textAlign='center';
         c.fillStyle=g.chaseState==='route'?'#854425':g.sprinting?'#923951':'#755698';
@@ -124,8 +131,8 @@ export class Renderer {
       c.setLineDash([3,5]);circle(c,p.x,p.y,game.rules.guideIn,'#8bd6cf13','#588da46a',1);c.setLineDash([]);
     }
     const candidate=game.nearest;
-    const cells=game.phase==='fight'?game.allies:[...game.allies,game.red];
-    for(const a of cells) if(on(a)&&!a.dead) {
+    const cells=game.phase==='fight'?game.allies:[...game.allies,...game.redCells];
+    for(const a of cells) if(on(a)&&!a.dead&&!a.rescued) {
       if(a.type==='helper') circle(c,a.x,a.y,game.defs.helper.range,'#9eedb528','#4aa68180',1);
       if(a===game.player) circle(c,a.x,a.y,a.r+6,'#bce7ff60','#327bb1',2.1);
       else if(a===candidate) circle(c,a.x,a.y,a.r+6+Math.sin(clock*9),'#fff0ae88','#fff5ba',2);
@@ -175,6 +182,7 @@ export class Renderer {
     c.fillStyle='#88e3c8';c.fillRect(0,h-9,w,5);
     for(const a of game.allies) circle(c,a.x*sx,a.y*sy,1.75,'#d4e6ff');
     if(game.remaining<=12) for(const g of game.germs) circle(c,g.x*sx,g.y*sy,3,'#dcff97','#527837',1);
+    if(game.boss&&!game.boss.dead) circle(c,game.boss.x*sx,game.boss.y*sy,4,'#ea82e0','#633a64',1.3);
     c.strokeStyle='#fff4d0';c.lineWidth=2;c.strokeRect(1,top*sy+1,w-2,WORLD.view*sy-2);
     circle(c,game.player.x*sx,game.player.y*sy,4,'#50dcff','#fff',1);
   }

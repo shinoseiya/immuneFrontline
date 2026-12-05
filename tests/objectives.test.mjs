@@ -61,7 +61,9 @@ test('win requires zero live bacteria, including reserved germs and ingress dead
   const g=drive();g.swap();
   g.germs=[{caught:g.player}];assert.equal(stageOutcome(g),null);
   g.germs=[];g.time=12;assert.equal(stageOutcome(g),null);
-  g.time=30;assert.equal(stageOutcome(g),'win');
+  g.time=30;assert.equal(stageOutcome(g),null);
+  g.bossAt=null;
+  assert.equal(stageOutcome(g),'win');
 });
 test('same seed gives the same time, spawn positions and growth at handoff',()=>{
   const a=drive(912),b=drive(912);

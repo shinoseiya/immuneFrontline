@@ -17,6 +17,6 @@ export function stageOutcome(game) {
   if(game.health<=0) return 'tissue';
   if(game.phase!=='fight') return game.red.dead?'escape-loss':null;
   if(game.player.dead) return 'leader-loss';
-  if(!game.germs.length&&game.time+1e-8>=game.rules.entryUntil&&!game.allies.some(c=>c.meal&&!c.meal.food.corpse)) return 'win';
+  if(game.bossAt===null&&!game.germs.length&&game.time+1e-8>=game.rules.entryUntil&&!game.allies.some(c=>c.meal&&!c.meal.food.corpse)) return 'win';
   return null;
 }

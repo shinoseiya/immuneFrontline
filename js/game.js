@@ -1,6 +1,6 @@
 import { CELLS,RULES,WORLD } from './config.js';
 import { STAGES } from './stages.js';
-import { distance,Navigation,Spatial,clamp } from './geometry.js';
+import { distance,Navigation,Spatial,clamp,unit } from './geometry.js';
 import { cellSpeed,loseCell,makeCell,startExhaustion,supplyActive } from './cells.js';
 import { spawnGerm,tickPathogens } from './pathogens.js';
 import { tickCombat } from './combat.js';
@@ -8,6 +8,7 @@ import { tickAI } from './ai.js';
 import { makeStreams,tickSupply } from './supply.js';
 import { BattleMetrics } from './metrics.js';
 import { makeFront,updateFront } from './front.js';
+import { tickBoss } from './boss.js';
 import { checkRescue,stageOutcome } from './objectives.js';
 
 export function seeded(seed) {
@@ -31,10 +32,15 @@ export class Game {
     this.escapeAt=null;this.fightAt=null;this.fightCount=null;this.swaps=0;this.swapAt=0;
     this.nextIncursion=this.rules.entryInterval;this.direction={x:0,y:-1};this.trail=[];
     this.player=this.red=makeCell(this,'red',this.stage.start.x,this.stage.start.y);
+    this.redCells=[this.red];this.boss=null;this.bossAt=null;
+    for(const [i,point] of this.stage.maze.redStarts.slice(0,this.rules.redCompanions).entries()) {
+      const cell=makeCell(this,'red',point.x,point.y);
+      cell.escapeGate=this.stage.maze.redGates[i];this.redCells.push(cell);
+    }
     this.rescueDistance=this.nav.field(this.nav.node(this.stage.rescue,true));
     for(let i=0;i<this.rules.initial;i++) {
       const {x,y}=this.stage.maze.spawn[i%this.stage.maze.spawn.length];
-      const type=i===7?'tracker':i%5===4?'capsule':'normal';
+      const type=[7,1,5].slice(0,this.rules.trackerCount).includes(i)?'tracker':i%5===4?'capsule':'normal';
       const germ=spawnGerm(this,type,x,y);
       if(germ&&i===3) germ.behavior='pursue';
     }
@@ -64,7 +70,7 @@ export class Game {
   announce(message,seconds=2.6){this.message=message;this.messageUntil=this.time+seconds;}
   fx(type,at,from=null) {
     this.effects.push({type,x:at.x,y:at.y,from:from&&{x:from.x,y:from.y},start:this.time});
-    if(['arrival','swap','win','lose'].includes(type)||type==='eat'&&at===this.player) this.sound(type);
+    if(['arrival','swap','lose'].includes(type)||type==='eat'&&at===this.player) this.sound(type);
   }
   swap() {
     const target=this.canSwap&&this.nearest;
@@ -72,6 +78,7 @@ export class Game {
     if(this.phase==='handoff') {
       this.phase='fight';this.fightAt=this.time;this.fightCount=this.germs.length;
       this.red.retreatAt=this.time;
+      if(this.rules.bossPower>0) this.bossAt=this.time+this.rules.bossDelay;
       for(const cell of this.allies) this.metrics.reinforce(this,cell.type);
       this.announce('仲間を率いて反撃開始！',4);
     } else {
@@ -83,6 +90,17 @@ export class Game {
     this.swapAt=this.time+this.rules.swapCooldown;
     this.trail=this.trail.filter(p=>distance(p,target)<this.rules.guideOut);
     this.fx('swap',target);return true;
+  }
+  moveCompanions(dt) {
+    const {rescue,rescueRadius}=this.stage;
+    for(const cell of this.redCells) {
+      if(cell===this.red||cell.dead||cell.rescued) continue;
+      if(distance(cell,rescue)<=rescueRadius) {cell.rescued=true;continue;}
+      if(cell.escapeGate&&distance(cell,cell.escapeGate)<10) cell.escapeGate=null;
+      const p=this.nav.toward(cell,cell.escapeGate??rescue,cell.r);
+      const dir=unit(p.x-cell.x,p.y-cell.y);
+      this.nav.move(cell,dir.x,dir.y,Math.min(cellSpeed(this,cell),distance(cell,p)/dt),dt);
+    }
   }
   indexSpace() {
     this.germSpace.build(this.germs);this.allySpace.build(this.allies);this.corpseSpace.build(this.corpses);
@@ -110,6 +128,8 @@ export class Game {
       if(this.trail.length>14) this.trail.shift();
     }
     checkRescue(this);
+    if(this.phase!=='fight') this.moveCompanions(dt);
+    tickBoss(this);
     this.indexSpace();tickPathogens(this,dt);
     this.germSpace.build(this.germs);
     tickAI(this,dt);tickCombat(this,dt);

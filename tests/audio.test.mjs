@@ -17,9 +17,15 @@ test('BGM changes with the phase and can stop independently of effects',()=>{
   audio.music('fight');
   assert.ok(first.disconnected);
   assert.notEqual(pitches[beforeFight],escapePitch);
-  const fight=audio.bus;
+  const fight=audio.bus,beforeBoss=pitches.length;
+  audio.music('boss');
+  assert.ok(fight.disconnected&&pitches.length>beforeBoss);
+  const boss=audio.bus,beforeVictory=pitches.length;
+  audio.victory();
+  assert.ok(boss.disconnected&&pitches.length>=beforeVictory+10);
+  const fanfare=audio.bus;
   audio.music(null);
-  assert.ok(fight.disconnected);
+  assert.ok(fanfare.disconnected);
   audio.musicEnabled=false;audio.enabled=true;
   const beforeEffect=pitches.length;
   audio.music('escape');

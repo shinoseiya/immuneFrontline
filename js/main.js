@@ -43,7 +43,10 @@ function resetInput() {input.reset();tilt.reset();}
 window.addEventListener('blur',resetInput);
 document.addEventListener('visibilitychange',()=>{
   resetInput();
-  if(document.hidden&&state==='play') pause();
+  if(document.hidden) {
+    sound.stopMusic();
+    if(state==='play') pause();
+  }
 });
 function drawPortrait(target,type,enemy=false,options={}) {
   const ctx=target.getContext('2d'), center=target.width/2;
@@ -206,10 +209,11 @@ function updateHUD() {
   str('germs',String(game.remaining));str('front-area',(game.front.area*100).toFixed(1)+'%');
   str('phase-metric',fighting?'誘導中':'救援まで');
   str('next-wave',fighting?game.guided+'体':game.phase==='handoff'?'到着':Math.ceil(game.rescueRemaining/10)*10+'px');
-  str('goal-title',fighting?(game.remaining<=12?'残存細菌を捜索':'仲間を率いて細菌を駆逐'):
+  const boss=game.boss&&!game.boss.dead?game.boss:null;
+  str('goal-title',fighting?(boss?'傷口のボスを集団で貪食':game.bossAt!==null?'傷口で細菌が集結中':game.remaining<=12?'残存細菌を捜索':'仲間を率いて細菌を駆逐'):
     game.phase==='handoff'?'好中球と交代して反撃':'赤血球で下の救援地点へ');
-  str('goal-detail',fighting?'反撃 '+formatTime(game.time-game.fightAt)+(game.remaining<=12?' · ミニマップの点を追う':' · 仲間に近づくと自動で誘導'):
-    game.phase==='handoff'?'好中球に近づき、交代を押す':'角を曲がった先まで走る · 橙色の道追いには青い通路');
+  str('goal-detail',boss?'残り貪食力 '+boss.power+' / '+boss.maxPower+' · 好中球・マクロファージを2体以上集める':fighting?'反撃 '+formatTime(game.time-game.fightAt)+(game.remaining<=12?' · ミニマップの点を追う':' · 仲間に近づくと自動で誘導'):
+    game.phase==='handoff'?'好中球に近づき、交代を押す':'青い通路で細菌を減速 · 操作する赤血球は青い輪');
   updateSupplyHUD();
   notice('arrival',game.messageUntil>game.time?game.message:'');
   $('sensor-warning').hidden=settings.mode!=='tilt'||Boolean(tilt.fresh());
@@ -232,7 +236,7 @@ function updateHUD() {
   if(debugEnabled) updateDebugMetrics();
 }
 function end() {
-  sound.stopMusic();
+  if(game.result==='win') sound.victory();else sound.stopMusic();
   state='result';winSince=nowSeconds();resetInput();
   const won=game.result==='win', data=game.metrics.totals, peak=game.metrics.peak;
   if(won&&!debugEnabled) saveRecord(game.stage.id,{time:game.time});
@@ -324,7 +328,7 @@ function debugPanel() {
     '</div><button>細胞設定を反映</button></fieldset></form></div></details>'+
     '<label><input type="checkbox" data-layer="signal">誘引</label><label><input type="checkbox" data-layer="infection" checked>感染</label>'+
     '<label><input type="checkbox" data-layer="paths">経路</label><br><a id="debug-export" href="#" download>戦況ログ JSON</a></details>';
-  for(const [id,items] of [['debug-cell',Object.fromEntries(Object.entries(CELLS).filter(([k])=>k!=='red'))],['debug-germ',GERMS]]) {
+  for(const [id,items] of [['debug-cell',Object.fromEntries(Object.entries(CELLS).filter(([k])=>k!=='red'))],['debug-germ',Object.fromEntries(Object.entries(GERMS).filter(([key])=>key!=='boss'))]]) {
     for(const [key,item] of Object.entries(items)) $(id).add(new Option(item.name,key));
   }
   $('debug-rules').onsubmit=e=>{
@@ -404,7 +408,7 @@ function frame(ms) {
       game.tick(step,vector);
       accumulator-=step;
     }
-    sound.music(game.result||document.hidden?null:game.phase==='fight'?'fight':'escape');
+    sound.music(game.result||document.hidden?null:game.phase==='fight'?(game.boss&&!game.boss.dead?'boss':'fight'):'escape');
     processing=performance.now()-before;
     if(now>=hudAt||game.result) {hudAt=now+.09;updateHUD();}
     renderer.paint(game);

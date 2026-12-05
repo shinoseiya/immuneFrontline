@@ -136,16 +136,19 @@ export class Navigation {
     }
     return steps;
   }
+  routeField(target) {
+    if(!this.cache.has(target)) {
+      if(this.cache.size>=48) this.cache.delete(this.cache.keys().next().value);
+      this.cache.set(target,this.field(target));
+    }
+    return this.cache.get(target);
+  }
   toward(from,to,r) {
     if(distance(from,to)<84&&this.visible(from,to,r)) return to;
     const a=this.node(from),b=this.node(to,true);
     if(b<0||a<0) return this.open(from);
     if(a===b) return this.points[b];
-    if(!this.cache.has(b)) {
-      if(this.cache.size>=48) this.cache.delete(this.cache.keys().next().value);
-      this.cache.set(b,this.field(b));
-    }
-    const field=this.cache.get(b);
+    const field=this.routeField(b);
     let current=a,point=this.points[a];
     for(let i=0;i<5;i++) {
       let best=current;

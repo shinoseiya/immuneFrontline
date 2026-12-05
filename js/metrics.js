@@ -2,7 +2,7 @@ import { supplyRate,slots } from './supply.js';
 import { supplyActive } from './cells.js';
 export class BattleMetrics {
   constructor() {
-    this.totals={bacteriaBorn:0,incursions:0,charged:0,supplied:0,capacitySupplied:0,
+    this.totals={bacteriaBorn:0,incursions:0,merged:0,runnersBorn:0,coloniesFormed:0,charged:0,supplied:0,capacitySupplied:0,
       playerCleared:0,aiCleared:0,died:0,combatDeaths:0,exhaustedDeaths:0,unusedDeaths:0,
       unusedCapacity:0,distanceBacteria:0,secondsBacteria:0,marked:0};
     this.byType={};this.records=[];this.next=10;

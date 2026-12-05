@@ -3,7 +3,7 @@ export function makeFront(nav) {
   const size=nav.points.length;
   return {infection:new Float32Array(size),inflammation:new Float32Array(size),
     damage:new Float32Array(size),signal:new Float32Array(size),scratch:new Float32Array(size),
-    source:new Float32Array(size),density:new Uint8Array(size),area:0,peakDensity:0,next:0,nextSignal:0};
+    source:new Float32Array(size),density:new Uint16Array(size),area:0,peakDensity:0,next:0,nextSignal:0};
 }
 export function updateFront(game) {
   const {front,nav,rules}=game;
@@ -14,7 +14,7 @@ export function updateFront(game) {
     for(const g of game.germs) {
       if(g.dead||g.caught) continue;
       const center=nav.tileAt(g.x,g.y);
-      for(const i of nav.infectionPatch[center]??[]) front.density[i]++;
+      for(const i of nav.infectionPatch[center]??[]) front.density[i]+=g.settled||g.type==='boss'?2:1;
     }
     for(const corpse of game.corpses) if(!corpse.dead&&game.time-corpse.born>rules.corpseGrace) {
       const i=nav.node(corpse,true);if(i>=0) front.inflammation[i]+=dt*.12;

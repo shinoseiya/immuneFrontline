@@ -71,7 +71,7 @@ function build() {
 }
 
 export const MAZE={
-  id:'wound-route-chase',cols,rows,tileSize,tiles:build(),
+  id:'wound-squad-boss',cols,rows,tileSize,tiles:build(),
   start:center([12,18]),source:center([13,4]),rescue:center([17,215]),
   spawn:spawnTiles.map(center),
   cut:[[119,28],[186,28],[173,46],[181,59],[159,57],[151,89],[143,60],[132,62],[135,48],[108,43]],
@@ -80,5 +80,7 @@ export const MAZE={
     {tile:95,name:'真皮上層'},{tile:132,name:'真皮の分岐'},
     {tile:174,name:'真皮深部'},{tile:213,name:'救援地点・血管'}
   ],
+  redStarts:[[6,14],[17,15],[24,14]].map(center),
+  redGates:[[7,27],[12,27],[22,27]].map(center),
   colonies:[[5,5],[0,8],[4,14],[1,21],[5,26],[2,31],[0,34]].map(([x,y])=>center(junction(x,y)))
 };

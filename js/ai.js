@@ -60,6 +60,9 @@ function plan(game,cell) {
     cell.mode='combat';
     return local;
   }
+  if(game.boss&&!game.boss.dead&&cell.capacity>0&&(!cell.guided||distance(cell,game.boss)<100)) {
+    cell.focus=game.boss;cell.mode='combat';return game.boss;
+  }
   if(cell.guided) {
     cell.mode=cell.mode==='combat'?'regroup':'follow';
     return guideGoal(game,cell,game.player);
@@ -98,7 +101,7 @@ export function tickAI(game,dt) {
     }
     const target=cell.goal;
     if(!target) continue;
-    const stopping=cell.focus?cell.r+cell.focus.r+rules.contact-1:cell.guided?8:12;
+    const stopping=cell.focus?.type==='boss'?rules.bossReach-4:cell.focus?cell.r+cell.focus.r+rules.contact-1:cell.guided?8:12;
     if(distance(cell,target)<=stopping&&nav.visible(cell,target,0)) {cell.moving=false;continue;}
     if(game.time>=cell.nextPath||!cell.waypoint||distance(cell,cell.waypoint)<3) {
       cell.waypoint=nav.toward(cell,target,cell.r);cell.nextPath=game.time+.48;

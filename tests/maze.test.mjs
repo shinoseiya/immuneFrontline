@@ -123,7 +123,7 @@ test('a faster chaser catches up without slow terrain but loses ground on a blue
 
 
 test('a chaser runs at full speed to the last visible position before searching',()=>{
-  const g=new Game(0,{rules:{initial:0,entryUntil:0}});
+  const g=new Game(0,{rules:{initial:0,entryUntil:0,redCompanions:0}});
   Object.assign(g.red,center([16,27]));
   const p=center([13,27]);
   const germ=spawnGerm(g,'normal',p.x,p.y,true);
@@ -143,14 +143,14 @@ test('a chaser runs at full speed to the last visible position before searching'
   assert.ok(distance(germ,lastSeen)<4);
 });
 
-test('the slower tracker reaches the red cell by going around a wall',()=>{
-  const g=new Game(0,{rules:{initial:0,entryUntil:0}});
+test('the route tracker reaches the red cell by going around a wall',()=>{
+  const g=new Game(0,{rules:{initial:0,entryUntil:0,redCompanions:0}});
   Object.assign(g.red,center([22,30]));
   const p=center([17,30]);
   const germ=spawnGerm(g,'tracker',p.x,p.y,true);
   germ.split=Infinity;
   assert.ok(!g.nav.visible(germ,g.red,germ.navR));
-  assert.ok(g.rules.trackerSpeed<g.defs.red.speed&&g.rules.trackerSpeed<g.rules.chaseSpeed);
+  assert.ok(g.rules.trackerSpeed===g.defs.red.speed&&g.rules.trackerSpeed<g.rules.chaseSpeed);
   let turned=false;
   for(let i=0;i<150&&distance(germ,g.red)>16;i++) {
     const previous={x:germ.x,y:germ.y};
@@ -161,12 +161,12 @@ test('the slower tracker reaches the red cell by going around a wall',()=>{
   }
   assert.ok(turned&&distance(germ,g.red)<=16);
   assert.equal(germ.chaseState,'route');
-  assert.equal(new Game().germs.filter(germ=>germ.type==='tracker').length,1);
+  assert.equal(new Game().germs.filter(germ=>germ.type==='tracker').length,3);
 });
 
 test('the first blue strip buys time to choose a turn',()=>{
   function escape(slowGermSpeed) {
-    const g=new Game(0,{seed:12237,rules:{slowGermSpeed}});
+    const g=new Game(0,{seed:12237,rules:{slowGermSpeed,redCompanions:0,trackerCount:1}});
     let arrival=null;
     const corner=center([12,27]);
     while(g.time<4&&!g.result) {

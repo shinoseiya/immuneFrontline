@@ -1,10 +1,12 @@
 const tones={eat:[523,660],arrival:[392,523,659],swap:[659,880],win:[523,659,784,1047],lose:[330,262,196]};
-// Each step is an eighth note. MIDI numbers keep the two short loops readable.
+// Each loop step is an eighth note. The victory melody plays once.
 const tracks={
   escape:{beat:.26, melody:[69,72,76,72,67,71,74,71,65,69,72,69,67,71,74,76],
     bass:[45,43,41,43]},
   fight:{beat:.22, melody:[72,76,79,84,71,74,79,83,69,72,76,81,67,74,77,79],
-    bass:[48,43,45,43]}
+    bass:[48,43,45,43]},
+  boss:{beat:.18,melody:[57,57,64,63,57,57,65,64,55,55,62,61,55,55,65,64],
+    bass:[33,34,31,34]}
 };
 const hz=note=>440*2**((note-69)/12);
 function tone(c,destination,shape,frequency,start,duration,level) {
@@ -47,6 +49,18 @@ export class Sound {
       if(i%2===0) tone(c,this.bus,'sine',hz(track.bass[Math.floor(i/4)]),start,track.beat*1.68,.048);
       this.note++;this.nextNote+=track.beat;
     }
+  }
+  victory() {
+    this.stopMusic();
+    const c=this.context;
+    if(!this.musicEnabled||c?.state!=='running') {this.play('win');return;}
+    this.bus=c.createGain();this.bus.gain.value=.65;this.bus.connect(c.destination);
+    const start=c.currentTime+.03;
+    for(const [note,offset,length] of [[67,0,.13],[72,.14,.14],[76,.29,.16],[79,.47,.23],[84,.75,.75]]) {
+      tone(c,this.bus,'triangle',hz(note),start+offset,length,.075);
+      tone(c,this.bus,'sine',hz(note-12),start+offset,length,.045);
+    }
+    for(const note of [48,60,64,67]) tone(c,this.bus,'triangle',hz(note),start+.75,.7,.023);
   }
   play(type) {
     if(!this.enabled||this.context?.state!=='running'||!tones[type]) return;

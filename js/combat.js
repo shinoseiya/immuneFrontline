@@ -1,9 +1,10 @@
 import {distance,unit,clamp} from './geometry.js';
 import { killGerm } from './pathogens.js';
+import { attackBoss } from './boss.js';
 import { loseCell,startExhaustion } from './cells.js';
 
 export function phagoCost(game,cell,germ) {
-  if(germ.dead||germ.caught||!cell.capacity) return Infinity;
+  if(germ.type==='boss'||germ.dead||germ.caught||!cell.capacity) return Infinity;
   return germ.type==='capsule'&&!germ.shield?game.rules.capsuleCost:1;
 }
 export const phagoRange=(a,b,game)=>a.r+b.r+game.rules.contact+(b.shield?3:0);
@@ -71,7 +72,7 @@ function emit(game,cell) {
   let target,best=rules.antibodyRange;
   for(const g of game.germSpace.near(cell.x,cell.y,rules.antibodyRange)) {
     const d=distance(g,cell);
-    if(!g.dead&&!g.caught&&!g.shield&&!g.antibody&&d<best&&game.nav.visible(cell,g,0)) {target=g;best=d;}
+    if(g.type!=='boss'&&!g.dead&&!g.caught&&!g.shield&&!g.antibody&&d<best&&game.nav.visible(cell,g,0)) {target=g;best=d;}
   }
   if(!target) return;
   target.antibody=true;
@@ -79,7 +80,7 @@ function emit(game,cell) {
 }
 export function tickCombat(game,dt) {
   if(game.phase!=='fight') {
-    if(!game.red.dead) hurt(game,game.red,dt);
+    for(const cell of game.redCells) if(!cell.dead&&!cell.rescued) hurt(game,cell,dt);
     return;
   }
   const helpers=game.allies.filter(c=>!c.dead&&c.type==='helper');
@@ -96,6 +97,7 @@ export function tickCombat(game,dt) {
     }
     hurt(game,cell,dt);
   }
+  attackBoss(game);
   for(const a of game.antibodies) {
     if(a.life<=0) continue;
     a.life-=dt;

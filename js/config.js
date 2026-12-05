@@ -2,8 +2,9 @@ export const WORLD = {width:360,height:2700,view:540,grid:12,clearance:10};
 export const RULES = {
   seed:12237, initial:8, entryUntil:13, entryInterval:4, bacteriaLimit:120,
   division:10, divisionJitter:2.5, localCap:5, densityRadius:61, localCompetition:.24,
-  bacteriaSpeed:22, chaseSpeed:113, trackerSpeed:104, spreadSpeed:29, pursueShare:.16, spreadShare:.20, colonyShare:.09,
+  bacteriaSpeed:22, chaseSpeed:113, trackerSpeed:110, trackerCount:3, runnerSpeed:56, colonyDivision:5.5, redCompanions:3, spreadSpeed:29, pursueShare:.16, spreadShare:.20, colonyShare:.09,
   chaseRange:170, chaseTurn:1, chaseMemory:2.4, chaseSearchSpeed:84, slowGermSpeed:.48, chaseDamage:11, contactInterval:.78,
+  bossPower:100,bossDelay:12,bossCluster:6,bossGatherRadius:126,bossSpawnInterval:4.5,bossPulse:1,bossReach:44,
   contact:6, swapRadius:36, swapCooldown:.24, capsuleCost:2, capsuleMultiplier:1.7,
   guideIn:80, guideOut:140, encounter:52, regroup:32, allySpacing:19,
   aiInterval:.66, signalInterval:.7, profileInterval:.25, signalSpread:.67, signalDecay:.88,
@@ -27,6 +28,8 @@ export const CELLS = {
 };
 export const GERMS = {
   normal:{name:'通常細菌',color:'#91e3aa',ink:'#246858',r:7,role:'増殖・拡散・追跡する',bio:'細菌の多くは分裂して増える。'},
+  runner:{name:'浸食細菌',color:'#d0b5ff',ink:'#65438b',r:7,role:'深部へ進み、横道で集団をつくる',bio:'浸食はゲーム用のタイプ。'},
+  boss:{name:'傷口の細菌ボス',color:'#b784c8',ink:'#683757',r:25,role:'複数の味方の貪食力を集めて倒す',bio:'細菌が合体するボスはゲーム上の演出。'},
   tracker:{name:'道追い細菌',color:'#ffc77d',ink:'#854425',r:7,role:'壁で見失わず、通路を回って赤血球を追う',bio:'道追いはゲーム用の追跡タイプ。'},
   capsule:{name:'莢膜細菌',color:'#8be1e7',ink:'#236a79',r:8,role:'抗体がない間は2回分の貪食能力を消費',bio:'一部の細菌の莢膜は貪食から身を守る働きを持つ。'},
   toxin:{name:'毒素産生細菌',color:'#d5a7ff',ink:'#673f94',r:8,role:'周囲の免疫細胞に追加ダメージ',bio:'一部の細菌は組織に害を与える毒素を作る。'}

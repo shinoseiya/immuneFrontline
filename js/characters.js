@@ -92,7 +92,13 @@ export function drawGerm(ctx,type,x,y,r,options={}) {
   const g=GERMS[type], t=options.time??0;
   ctx.save();ctx.translate(x,y);ctx.rotate(options.angle??0);
   ctx.globalAlpha=options.neutral?.52:1;
-  if (type==='virus') {
+  if (type==='boss') {
+    for(let i=0;i<7;i++) {
+      const a=i*TAU/7;
+      circle(ctx,Math.cos(a)*r*.62,Math.sin(a)*r*.62,r*.43,g.color,g.ink,r*.065);
+    }
+    circle(ctx,0,0,r*.75,'#d1a1db',g.ink,r*.07);
+  } else if (type==='virus') {
     for (let i=0;i<8;i++) {
       const a=i*TAU/8+t*.6;
       line(ctx,[[Math.cos(a)*r*.65,Math.sin(a)*r*.65],[Math.cos(a)*r*1.18,Math.sin(a)*r*1.18]],g.ink,r*.19);
